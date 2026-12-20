@@ -762,4 +762,232 @@ describe('createGestureRecognizer', () => {
       expect(oriBase).toHaveLength(0);
     });
   });
+
+  describe('ongoing debounced auto-recalibration', () => {
+    function rolledGravity(deg: number) {
+      const rad = deg * DEG_TO_RAD;
+      return { x: -9.8 * Math.sin(rad), y: 9.8 * Math.cos(rad), z: 0 };
+    }
+
+    it('rescues a held 25° posture shift after autoRecalibrateDelayMs, fires hook, and resets tilt to (0, 0)', () => {
+      const recalTimes: number[] = [];
+      const recognizer = createGestureRecognizer(
+        { autoRecalibrateDelayMs: 1200 },
+        { onAutoRecalibrate: (ts) => recalTimes.push(ts) },
+      );
+
+      // Baseline upright at t = 0
+      recognizer.pushMotion(
+        makeMotion({
+          timestamp: 0,
+          intervalMs: 16,
+          accelerationIncludingGravity: { x: 0, y: 9.8, z: 0 },
+        }),
+      );
+
+      // Shift to 25° right and hold steady with small handheld tremor (8 deg/s)
+      const g25 = rolledGravity(25);
+      const emittedTilts: TiltGestureEvent[] = [];
+      let sawAutoAt: number | null = null;
+      for (let t = 50; t <= 1400; t += 50) {
+        const res = tiltEvents(
+          recognizer.pushMotion(
+            makeMotion({
+              timestamp: t,
+              intervalMs: 50,
+              accelerationIncludingGravity: g25,
+              rotationRate: { alpha: 0, beta: 0, gamma: 8 },
+            }),
+          ),
+        );
+        emittedTilts.push(...res);
+        if (recalTimes.length > 0 && sawAutoAt === null) {
+          sawAutoAt = t;
+        }
+      }
+
+      expect(recalTimes).toHaveLength(1);
+      expect(sawAutoAt).toBe(1250);
+      expect(emittedTilts[0]?.tiltX ?? 0).toBeGreaterThan(0);
+      const last = emittedTilts.at(-1);
+      expect(last?.tiltX).toBe(0);
+      expect(last?.tiltY).toBe(0);
+
+      // Subsequent samples at the new 25° posture remain neutral
+      const followUp = tiltEvents(
+        recognizer.pushMotion(
+          makeMotion({
+            timestamp: 1500,
+            intervalMs: 50,
+            accelerationIncludingGravity: g25,
+          }),
+        ),
+      );
+      expect(followUp).toHaveLength(0);
+    });
+
+    it('resets debounce timer when angular speed exceeds threshold or gravity leaves cone radius', () => {
+      const recalTimes: number[] = [];
+      const recognizer = createGestureRecognizer(
+        {
+          autoRecalibrateDelayMs: 600,
+          autoRecalibrateVelocityDegPerSec: 18,
+          autoRecalibrateRadiusDeg: 4,
+        },
+        { onAutoRecalibrate: (ts) => recalTimes.push(ts) },
+      );
+
+      recognizer.pushMotion(
+        makeMotion({ timestamp: 0, accelerationIncludingGravity: { x: 0, y: 9.8, z: 0 } }),
+      );
+
+      // Hold 20° for 500ms (< 600ms), then disturb with velocity spike (25 deg/s)
+      const g20 = rolledGravity(20);
+      for (let t = 100; t <= 600; t += 100) {
+        recognizer.pushMotion(
+          makeMotion({ timestamp: t, intervalMs: 100, accelerationIncludingGravity: g20 }),
+        );
+      }
+      recognizer.pushMotion(
+        makeMotion({
+          timestamp: 650,
+          intervalMs: 50,
+          accelerationIncludingGravity: g20,
+          rotationRate: { alpha: 0, beta: 0, gamma: 25 },
+        }),
+      );
+      expect(recalTimes).toHaveLength(0);
+
+      // Hold 20° again for 400ms, then jump outside 4° cone to 26°
+      for (let t = 700; t <= 1100; t += 100) {
+        recognizer.pushMotion(
+          makeMotion({ timestamp: t, intervalMs: 100, accelerationIncludingGravity: g20 }),
+        );
+      }
+      const g26 = rolledGravity(26);
+      for (let t = 1200; t <= 1700; t += 100) {
+        recognizer.pushMotion(
+          makeMotion({ timestamp: t, intervalMs: 100, accelerationIncludingGravity: g26 }),
+        );
+      }
+      // Still hasn't reached 600ms since cone reset at t=1200 (elapsed 500ms)
+      expect(recalTimes).toHaveLength(0);
+
+      recognizer.pushMotion(
+        makeMotion({ timestamp: 1800, intervalMs: 100, accelerationIncludingGravity: g26 }),
+      );
+      expect(recalTimes).toEqual([1800]);
+    });
+
+    it('does not emit spurious onAutoRecalibrate when already settled at neutral', () => {
+      const recalTimes: number[] = [];
+      const recognizer = createGestureRecognizer(
+        { autoRecalibrateDelayMs: 300 },
+        { onAutoRecalibrate: (ts) => recalTimes.push(ts) },
+      );
+
+      for (let t = 0; t <= 1500; t += 100) {
+        recognizer.pushMotion(
+          makeMotion({
+            timestamp: t,
+            intervalMs: 100,
+            accelerationIncludingGravity: { x: 0, y: 9.8, z: 0 },
+          }),
+        );
+      }
+
+      expect(recalTimes).toHaveLength(0);
+    });
+
+    it('pauses auto-recalibration while clutched by default and allows it when opted in', () => {
+      const pausedRecals: number[] = [];
+      const defaultRec = createGestureRecognizer(
+        { autoRecalibrateDelayMs: 400 },
+        { onAutoRecalibrate: (ts) => pausedRecals.push(ts) },
+      );
+      defaultRec.pushMotion(
+        makeMotion({ timestamp: 0, accelerationIncludingGravity: { x: 0, y: 9.8, z: 0 } }),
+      );
+      defaultRec.setClutched(true);
+      const g25 = rolledGravity(25);
+      for (let t = 100; t <= 1000; t += 100) {
+        defaultRec.pushMotion(
+          makeMotion({ timestamp: t, intervalMs: 100, accelerationIncludingGravity: g25 }),
+        );
+      }
+      expect(pausedRecals).toHaveLength(0);
+
+      const allowedRecals: number[] = [];
+      const optedInRec = createGestureRecognizer(
+        { autoRecalibrateDelayMs: 400, autoRecalibrateWhileClutched: true },
+        { onAutoRecalibrate: (ts) => allowedRecals.push(ts) },
+      );
+      optedInRec.pushMotion(
+        makeMotion({ timestamp: 0, accelerationIncludingGravity: { x: 0, y: 9.8, z: 0 } }),
+      );
+      optedInRec.setClutched(true);
+      for (let t = 100; t <= 700; t += 100) {
+        optedInRec.pushMotion(
+          makeMotion({ timestamp: t, intervalMs: 100, accelerationIncludingGravity: g25 }),
+        );
+      }
+      expect(allowedRecals).toEqual([500]);
+    });
+
+    it('disables auto-recalibration when autoRecalibrateDelayMs is 0', () => {
+      const recalTimes: number[] = [];
+      const recognizer = createGestureRecognizer(
+        { autoRecalibrateDelayMs: 0 },
+        { onAutoRecalibrate: (ts) => recalTimes.push(ts) },
+      );
+      recognizer.pushMotion(
+        makeMotion({ timestamp: 0, accelerationIncludingGravity: { x: 0, y: 9.8, z: 0 } }),
+      );
+      const g25 = rolledGravity(25);
+      for (let t = 100; t <= 2500; t += 100) {
+        recognizer.pushMotion(
+          makeMotion({ timestamp: t, intervalMs: 100, accelerationIncludingGravity: g25 }),
+        );
+      }
+      expect(recalTimes).toHaveLength(0);
+    });
+
+    it('silently creeps baseline toward small drift inside the deadzone without emitting tilt', () => {
+      const recalTimes: number[] = [];
+      const recognizer = createGestureRecognizer(
+        {
+          tiltDeadzoneDeg: 6,
+          autoRecalibrateDelayMs: 5000, // disable Tier 1 stillness snap so we isolate Tier 2 creep
+        },
+        { onAutoRecalibrate: (ts) => recalTimes.push(ts) },
+      );
+      recognizer.pushMotion(
+        makeMotion({ timestamp: 0, accelerationIncludingGravity: { x: 0, y: 9.8, z: 0 } }),
+      );
+
+      // Drift 4° right (inside 6° deadzone) over 4 seconds
+      const g4 = rolledGravity(4);
+      const emitted: TiltGestureEvent[] = [];
+      for (let t = 100; t <= 4000; t += 100) {
+        emitted.push(
+          ...tiltEvents(
+            recognizer.pushMotion(
+              makeMotion({ timestamp: t, intervalMs: 100, accelerationIncludingGravity: g4 }),
+            ),
+          ),
+        );
+      }
+      expect(emitted).toHaveLength(0);
+      expect(recalTimes).toHaveLength(0);
+
+      // Now tilt to 8° total (only ~4° above creeped baseline, < 6° deadzone) -> should stay 0!
+      const g8 = rolledGravity(8);
+      const afterDrift = tiltEvents(
+        recognizer.pushMotion(
+          makeMotion({ timestamp: 4100, intervalMs: 100, accelerationIncludingGravity: g8 }),
+        ),
+      );
+      expect(afterDrift).toHaveLength(0);
+    });
+  });
 });

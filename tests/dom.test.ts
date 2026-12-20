@@ -179,6 +179,28 @@ describe('createDomNavigator', () => {
     nav.destroy();
   });
 
+  it('ignores [data-flip-ignore] subtrees and overlays including aria-modal and popover', () => {
+    document.body.innerHTML = `
+      <main>
+        <button id="page-btn">Page Action</button>
+      </main>
+      <div data-flip-ignore>
+        <button id="hud-btn">HUD Action</button>
+      </div>
+      <div aria-modal="true" data-flip-ignore>
+        <button id="toast-btn">Toast Close</button>
+      </div>
+      <div popover="manual" data-flip-ignore>
+        <button id="log-btn">Pinned Log</button>
+      </div>
+    `;
+    const nav = createDomNavigator({ viewportOnly: false });
+    const targets = nav.refresh();
+    expect(targets.map((t) => t.element.id)).toEqual(['page-btn']);
+    expect(nav.hasDismissibleLayer()).toBe(false);
+    nav.destroy();
+  });
+
   it('traverses open Shadow DOM and resolves regions across shadow boundaries', () => {
     document.body.innerHTML = `<main id="main-region"><x-card></x-card></main>`;
     const card = document.querySelector('x-card');

@@ -105,6 +105,102 @@ if (!customElements.get('flip-slider')) {
   customElements.define('flip-slider', FlipSliderElement);
 }
 
+type PinMode = 'off' | 'toast' | 'drawer';
+type LogKind = 'gesture' | 'command' | 'activate' | 'target' | 'recal' | 'error' | 'info';
+type OutcomeStatus = 'ok' | 'fail' | 'warn' | 'info';
+
+interface LogEntry {
+  readonly id: number;
+  readonly time: string;
+  readonly kind: LogKind;
+  readonly type: string;
+  readonly summary: string;
+  readonly expectedShort: string;
+  readonly expectedDetail: string;
+  readonly outcomeStatus: OutcomeStatus;
+  readonly raw: Record<string, unknown>;
+}
+
+interface TuningState {
+  flipVelocityDegPerSec: number;
+  flipMaxVelocityDegPerSec: number;
+  flipMinAngleDeg: number;
+  flipMaxAngleDeg: number;
+  peakCaptureWindowMs: number;
+  flipCooldownMs: number;
+  backTapImpulseMps2: number;
+  backTapMaxImpulseMps2: number;
+  backTapMaxRotationDegPerSec: number;
+  doubleTapWindowMs: number;
+  tiltDeadzoneDeg: number;
+  tiltMaxAngleDeg: number;
+  autoRecalibrateDelayMs: number;
+  autoRecalibrateVelocityDegPerSec: number;
+  autoRecalibrateRadiusDeg: number;
+  autoRecalibrateWhileClutched: boolean;
+  holdDelayMs: number;
+  scrollStepPx: number;
+  watchdogTimeoutMs: number;
+  focusStrategy: 'attribute' | 'native-focus';
+  viewportOnly: boolean;
+  haptics: boolean;
+  pauseOnHidden: boolean;
+  dispatchDomEvents: boolean;
+  preferGenericSensors: boolean;
+}
+
+const DEFAULT_TUNING: TuningState = {
+  flipVelocityDegPerSec: 110,
+  flipMaxVelocityDegPerSec: 320,
+  flipMinAngleDeg: 12,
+  flipMaxAngleDeg: 50,
+  peakCaptureWindowMs: 160,
+  flipCooldownMs: 320,
+  backTapImpulseMps2: 5.5,
+  backTapMaxImpulseMps2: 15,
+  backTapMaxRotationDegPerSec: 45,
+  doubleTapWindowMs: 380,
+  tiltDeadzoneDeg: 6,
+  tiltMaxAngleDeg: 28,
+  autoRecalibrateDelayMs: 1200,
+  autoRecalibrateVelocityDegPerSec: 18,
+  autoRecalibrateRadiusDeg: 4,
+  autoRecalibrateWhileClutched: false,
+  holdDelayMs: 140,
+  scrollStepPx: 240,
+  watchdogTimeoutMs: 1500,
+  focusStrategy: 'attribute',
+  viewportOnly: false,
+  haptics: true,
+  pauseOnHidden: true,
+  dispatchDomEvents: true,
+  preferGenericSensors: false,
+};
+
+const SLIDER_META: Array<{ key: keyof TuningState; format: (v: number) => string }> = [
+  { key: 'flipVelocityDegPerSec', format: (v) => `${v}°/s` },
+  { key: 'flipMaxVelocityDegPerSec', format: (v) => `${v}°/s` },
+  { key: 'flipMinAngleDeg', format: (v) => `${v}°` },
+  { key: 'flipMaxAngleDeg', format: (v) => `${v}°` },
+  { key: 'peakCaptureWindowMs', format: (v) => `${v} ms` },
+  { key: 'flipCooldownMs', format: (v) => `${v} ms` },
+  { key: 'backTapImpulseMps2', format: (v) => `${v.toFixed(1)} m/s²` },
+  { key: 'backTapMaxImpulseMps2', format: (v) => `${v.toFixed(1)} m/s²` },
+  { key: 'backTapMaxRotationDegPerSec', format: (v) => `${v}°/s` },
+  { key: 'doubleTapWindowMs', format: (v) => `${v} ms` },
+  { key: 'tiltDeadzoneDeg', format: (v) => `${v}°` },
+  { key: 'tiltMaxAngleDeg', format: (v) => `${v}°` },
+  {
+    key: 'autoRecalibrateDelayMs',
+    format: (v) => (v === 0 ? 'off' : `${v} ms`),
+  },
+  { key: 'autoRecalibrateVelocityDegPerSec', format: (v) => `${v}°/s` },
+  { key: 'autoRecalibrateRadiusDeg', format: (v) => `${v.toFixed(1)}°` },
+  { key: 'holdDelayMs', format: (v) => `${v} ms` },
+  { key: 'scrollStepPx', format: (v) => `${v} px` },
+  { key: 'watchdogTimeoutMs', format: (v) => (v === 0 ? 'off' : `${v} ms`) },
+];
+
 const statusLine = document.getElementById('status-line');
 const capBadges = document.getElementById('capability-badges');
 const enableBtn = document.getElementById('enable-btn');
@@ -113,6 +209,7 @@ const stopBtn = document.getElementById('stop-btn');
 const sourceToggleBtn = document.getElementById('source-toggle-btn');
 const modeSelect = document.getElementById('mode-select') as HTMLSelectElement | null;
 const clutchSelect = document.getElementById('clutch-select') as HTMLSelectElement | null;
+const resetTuningBtn = document.getElementById('reset-tuning-btn');
 const tiltDot = document.getElementById('tilt-dot');
 const mGesture = document.getElementById('m-gesture');
 const mMag = document.getElementById('m-mag');
@@ -126,12 +223,24 @@ const badgeStatus = document.getElementById('badge-status');
 const badgeClutch = document.getElementById('badge-clutch');
 const badgeHand = document.getElementById('badge-hand');
 const badgeGyro = document.getElementById('badge-gyro');
+const badgeRecal = document.getElementById('badge-recal');
 const badgeTarget = document.getElementById('badge-target');
 const logEl = document.getElementById('event-log');
 const clearLogBtn = document.getElementById('clear-log-btn');
+const pinModeSelect = document.getElementById('pin-mode-select') as HTMLSelectElement | null;
+const pinnedDock = document.getElementById('pinned-dock') as
+  | (HTMLElement & { showPopover?: () => void; hidePopover?: () => void })
+  | null;
+const pinnedBarTitle = document.getElementById('pinned-bar-title');
+const pinnedModeSelect = document.getElementById('pinned-mode-select') as HTMLSelectElement | null;
+const pinnedClearBtn = document.getElementById('pinned-clear-btn');
+const pinnedContent = document.getElementById('pinned-content');
 const simClutchBtn = document.getElementById('sim-clutch-btn');
 const openDialogBtn = document.getElementById('open-dialog-btn');
 const demoDialog = document.getElementById('demo-dialog') as HTMLDialogElement | null;
+const demoPopover = document.getElementById('demo-popover') as
+  | (HTMLElement & { matches: (sel: string) => boolean })
+  | null;
 const dialogCloseBtn = document.getElementById('dialog-close-btn');
 const dialogActionBtn = document.getElementById('dialog-action-btn');
 
@@ -153,22 +262,209 @@ if (capBadges) {
     .join('');
 }
 
+let tuning: TuningState = { ...DEFAULT_TUNING };
 let useVirtual = false;
 let simClutched = false;
 let virtualSource = createVirtualSensorSource();
 let controller: FlipController | null = null;
 let lastTilt = { x: 0, y: 0 };
+let pinMode: PinMode = 'off';
+let logSeq = 0;
+const logEntries: LogEntry[] = [];
+let recalFlashTimer: ReturnType<typeof setTimeout> | null = null;
+let rebuildTimer: ReturnType<typeof setTimeout> | null = null;
 
-function appendLog(line: string): void {
-  if (!logEl) return;
-  const entry = document.createElement('div');
-  entry.className = 'log-entry';
-  const time = new Date().toLocaleTimeString([], { hour12: false });
-  entry.textContent = `[${time}] ${line}`;
-  logEl.prepend(entry);
-  while (logEl.childElementCount > 40) {
-    logEl.lastElementChild?.remove();
+function isPopoverCurrentlyOpen(): boolean {
+  if (!demoPopover) return false;
+  try {
+    return demoPopover.matches(':popover-open');
+  } catch {
+    return false;
   }
+}
+
+function getActiveOverlayDescription(): string | null {
+  if (demoDialog?.hasAttribute('open')) return '<dialog #demo-dialog>';
+  if (isPopoverCurrentlyOpen()) return '<div #demo-popover>';
+  return null;
+}
+
+function raisePinnedDock(): void {
+  if (!pinnedDock || pinMode === 'off') return;
+  if (typeof pinnedDock.showPopover === 'function') {
+    try {
+      pinnedDock.hidePopover?.();
+    } catch {
+      // Ignore if not currently open
+    }
+    try {
+      pinnedDock.showPopover();
+    } catch {
+      // Fallback to fixed positioning CSS
+    }
+  }
+}
+
+function applyPinMode(next: PinMode): void {
+  pinMode = next;
+  if (pinModeSelect) pinModeSelect.value = next;
+  if (pinnedModeSelect) pinnedModeSelect.value = next === 'off' ? 'toast' : next;
+
+  if (!pinnedDock) return;
+  if (next === 'off') {
+    if (typeof pinnedDock.hidePopover === 'function') {
+      try {
+        pinnedDock.hidePopover();
+      } catch {
+        // Ignore if not currently open
+      }
+    }
+    pinnedDock.hidden = true;
+    return;
+  }
+
+  pinnedDock.hidden = false;
+  if (pinnedBarTitle) {
+    pinnedBarTitle.textContent =
+      next === 'toast' ? 'Latest Event (tap to disclose)' : 'Pinned Full Event Log';
+  }
+  raisePinnedDock();
+  renderPinnedDock();
+}
+
+function createLogItemElement(entry: LogEntry, openByDefault = false): HTMLDetailsElement {
+  const details = document.createElement('details');
+  details.className = 'log-item';
+  details.dataset.logId = String(entry.id);
+  if (openByDefault) details.open = true;
+
+  const summary = document.createElement('summary');
+  const timeEl = document.createElement('span');
+  timeEl.className = 'log-time';
+  timeEl.textContent = entry.time;
+
+  const typeEl = document.createElement('span');
+  typeEl.className = `log-type ${entry.kind}`;
+  typeEl.textContent = entry.type;
+
+  const textEl = document.createElement('span');
+  textEl.className = 'log-summary-text';
+  textEl.textContent = entry.summary;
+
+  const pillEl = document.createElement('span');
+  pillEl.className = `log-expected-pill ${entry.outcomeStatus}`;
+  pillEl.textContent = entry.expectedShort;
+
+  summary.append(timeEl, typeEl, textEl, pillEl);
+
+  const body = document.createElement('div');
+  body.className = 'log-body';
+
+  const expWrap = document.createElement('div');
+  const expLabel = document.createElement('div');
+  expLabel.className = 'log-section-label';
+  expLabel.textContent = 'Expected Page Response & Verification';
+  const expBox = document.createElement('div');
+  expBox.className = 'log-expected-box';
+  expBox.textContent = entry.expectedDetail;
+  expWrap.append(expLabel, expBox);
+
+  const rawWrap = document.createElement('div');
+  const rawLabel = document.createElement('div');
+  rawLabel.className = 'log-section-label';
+  rawLabel.textContent = 'Raw Event Detail';
+  const rawPre = document.createElement('pre');
+  rawPre.className = 'log-raw';
+  rawPre.textContent = JSON.stringify(entry.raw, null, 2);
+  rawWrap.append(rawLabel, rawPre);
+
+  body.append(expWrap, rawWrap);
+  details.append(summary, body);
+  return details;
+}
+
+function renderPinnedDock(): void {
+  if (!pinnedContent || pinMode === 'off') return;
+  const openIds = new Set<string>();
+  for (const openItem of pinnedContent.querySelectorAll<HTMLDetailsElement>('details[open]')) {
+    if (openItem.dataset.logId) openIds.add(openItem.dataset.logId);
+  }
+  pinnedContent.innerHTML = '';
+
+  if (logEntries.length === 0) {
+    const empty = document.createElement('div');
+    empty.style.fontSize = '0.74rem';
+    empty.style.color = 'var(--muted)';
+    empty.textContent = 'No events yet — flip, tap, or run a simulator action.';
+    pinnedContent.append(empty);
+    return;
+  }
+
+  if (pinMode === 'toast') {
+    const latest = logEntries[0];
+    if (latest) {
+      pinnedContent.append(createLogItemElement(latest, openIds.has(String(latest.id))));
+    }
+    return;
+  }
+
+  const list = document.createElement('div');
+  list.className = 'pinned-drawer-list';
+  for (const entry of logEntries) {
+    list.append(createLogItemElement(entry, openIds.has(String(entry.id))));
+  }
+  pinnedContent.append(list);
+}
+
+function pushLog(entry: Omit<LogEntry, 'id' | 'time'>): void {
+  const full: LogEntry = {
+    id: ++logSeq,
+    time: new Date().toLocaleTimeString([], { hour12: false }),
+    ...entry,
+  };
+  logEntries.unshift(full);
+  while (logEntries.length > 40) {
+    logEntries.pop();
+  }
+
+  if (logEl) {
+    logEl.prepend(createLogItemElement(full));
+    while (logEl.childElementCount > 40) {
+      logEl.lastElementChild?.remove();
+    }
+  }
+  renderPinnedDock();
+}
+
+function clearLogs(): void {
+  logEntries.length = 0;
+  if (logEl) logEl.innerHTML = '';
+  renderPinnedDock();
+}
+
+function syncTuningUI(): void {
+  for (const { key, format } of SLIDER_META) {
+    const input = document.getElementById(`tune-${key}`) as HTMLInputElement | null;
+    const out = document.getElementById(`val-${key}`);
+    const val = tuning[key];
+    if (typeof val === 'number') {
+      if (input) input.value = String(val);
+      if (out) out.textContent = format(val);
+    }
+  }
+  const setCheck = (id: string, val: boolean) => {
+    const el = document.getElementById(id) as HTMLInputElement | null;
+    if (el) el.checked = val;
+  };
+  setCheck('tune-autoRecalibrateWhileClutched', tuning.autoRecalibrateWhileClutched);
+  setCheck('tune-viewportOnly', tuning.viewportOnly);
+  setCheck('tune-haptics', tuning.haptics);
+  setCheck('tune-pauseOnHidden', tuning.pauseOnHidden);
+  setCheck('tune-dispatchDomEvents', tuning.dispatchDomEvents);
+  setCheck('tune-preferGenericSensors', tuning.preferGenericSensors);
+
+  const focusSel = document.getElementById('tune-focusStrategy') as HTMLSelectElement | null;
+  if (focusSel) focusSel.value = tuning.focusStrategy;
 }
 
 function renderState(): void {
@@ -192,6 +488,17 @@ function renderState(): void {
   }
 }
 
+function flashRecalBadge(reason: 'manual' | 'auto' | 'clutch'): void {
+  if (!badgeRecal) return;
+  badgeRecal.textContent = `recal: ${reason}`;
+  badgeRecal.className = 'badge pulse';
+  if (recalFlashTimer !== null) clearTimeout(recalFlashTimer);
+  recalFlashTimer = setTimeout(() => {
+    recalFlashTimer = null;
+    if (badgeRecal) badgeRecal.className = 'badge ok';
+  }, 900);
+}
+
 function mountController(mode: NavigationMode, clutchMode: ClutchMode, virtual: boolean): void {
   controller?.destroy();
   useVirtual = virtual;
@@ -201,21 +508,75 @@ function mountController(mode: NavigationMode, clutchMode: ClutchMode, virtual: 
   virtualSource = createVirtualSensorSource();
   const source = virtual
     ? virtualSource
-    : createBrowserSensorSource({ clutch: { mode: clutchMode, holdDelayMs: 140 } });
+    : createBrowserSensorSource({
+        clutch: { mode: clutchMode, holdDelayMs: tuning.holdDelayMs },
+        preferGenericSensors: tuning.preferGenericSensors,
+      });
 
   controller = createFlipIt({
     source,
-    clutch: { mode: clutchMode, holdDelayMs: 140 },
-    navigator: { mode, viewportOnly: false },
-    watchdogTimeoutMs: virtual ? 0 : 1500,
-    haptics: true,
-    pauseOnHidden: true,
+    gestures: {
+      flipVelocityDegPerSec: tuning.flipVelocityDegPerSec,
+      flipMaxVelocityDegPerSec: tuning.flipMaxVelocityDegPerSec,
+      flipMinAngleDeg: tuning.flipMinAngleDeg,
+      flipMaxAngleDeg: tuning.flipMaxAngleDeg,
+      peakCaptureWindowMs: tuning.peakCaptureWindowMs,
+      flipCooldownMs: tuning.flipCooldownMs,
+      backTapImpulseMps2: tuning.backTapImpulseMps2,
+      backTapMaxImpulseMps2: tuning.backTapMaxImpulseMps2,
+      backTapMaxRotationDegPerSec: tuning.backTapMaxRotationDegPerSec,
+      doubleTapWindowMs: tuning.doubleTapWindowMs,
+      tiltDeadzoneDeg: tuning.tiltDeadzoneDeg,
+      tiltMaxAngleDeg: tuning.tiltMaxAngleDeg,
+      autoRecalibrateDelayMs: tuning.autoRecalibrateDelayMs,
+      autoRecalibrateVelocityDegPerSec: tuning.autoRecalibrateVelocityDegPerSec,
+      autoRecalibrateRadiusDeg: tuning.autoRecalibrateRadiusDeg,
+      autoRecalibrateWhileClutched: tuning.autoRecalibrateWhileClutched,
+    },
+    clutch: { mode: clutchMode, holdDelayMs: tuning.holdDelayMs },
+    navigator: {
+      mode,
+      viewportOnly: tuning.viewportOnly,
+      focusStrategy: tuning.focusStrategy,
+      scrollStepPx: tuning.scrollStepPx,
+    },
+    watchdogTimeoutMs: virtual ? 0 : tuning.watchdogTimeoutMs,
+    haptics: tuning.haptics,
+    pauseOnHidden: tuning.pauseOnHidden,
+    dispatchDomEvents: tuning.dispatchDomEvents,
   });
 
   controller.addEventListener('flip-statechange', () => renderState());
 
+  controller.addEventListener('flip-recalibrate', (e) => {
+    const { reason, timestamp } = e.detail;
+    flashRecalBadge(reason);
+    pushLog({
+      kind: 'recal',
+      type: 'flip-recalibrate',
+      summary: `reason=${reason}`,
+      expectedShort: '→ Zero baseline ✓',
+      expectedDetail:
+        reason === 'auto'
+          ? 'Expected: Ongoing stillness debounce completed; snapped baseline posture to neutral (0, 0) and reset tilt filters.'
+          : reason === 'clutch'
+            ? 'Expected: Thumb clutch engaged; zeroed baseline posture to current grip angle.'
+            : 'Expected: Manual recalibration requested; zeroed baseline posture to current orientation.',
+      outcomeStatus: 'ok',
+      raw: { reason, timestamp },
+    });
+  });
+
   controller.addEventListener('flip-error', (e) => {
-    appendLog(`flip-error: ${e.detail.code} — ${e.detail.message}`);
+    pushLog({
+      kind: 'error',
+      type: 'flip-error',
+      summary: `${e.detail.code}`,
+      expectedShort: '→ Show fallback',
+      expectedDetail: `Expected: Surface fallback UI or Desktop Sim because sensor error "${e.detail.code}" occurred.`,
+      outcomeStatus: 'fail',
+      raw: { code: e.detail.code, message: e.detail.message },
+    });
     if (statusLine) statusLine.textContent = `Error (${e.detail.code}): ${e.detail.message}`;
     renderState();
   });
@@ -239,6 +600,18 @@ function mountController(mode: NavigationMode, clutchMode: ClutchMode, virtual: 
     if (mMag) mMag.textContent = `${Math.round(g.magnitude * 100)}%`;
     if (barMag) barMag.style.width = `${Math.round(g.magnitude * 100)}%`;
 
+    const overlay = getActiveOverlayDescription();
+    const expectedMap: Record<string, string> = {
+      'flip-right': 'Map to command "next" (step forward, or scrub <flip-slider> if active).',
+      'flip-left': 'Map to command "prev" (step backward, or scrub <flip-slider> if active).',
+      'flip-up': overlay
+        ? `Top layer ${overlay} is open -> map to "dismiss" and close it.`
+        : 'No top-layer modal open -> map to "next-region".',
+      'flip-down': 'Map to "activate" on the currently highlighted target.',
+      'double-back-tap': 'Map to "activate" on the currently highlighted target.',
+      'back-tap': 'Unbound by default (no command expected; gesture telemetry only).',
+    };
+
     if ('angleDeg' in g) {
       if (mAngle) mAngle.textContent = `${g.angleDeg.toFixed(1)}°`;
       if (barAngle) barAngle.style.width = `${Math.min(100, Math.round((g.angleDeg / 55) * 100))}%`;
@@ -248,38 +621,214 @@ function mountController(mode: NavigationMode, clutchMode: ClutchMode, virtual: 
       if (mDur) {
         mDur.textContent = `${Math.round(g.durationMs)} ms · (${lastTilt.x.toFixed(2)}, ${lastTilt.y.toFixed(2)})`;
       }
-      appendLog(
-        `flip-gesture: ${g.type} mag=${g.magnitude.toFixed(2)} angle=${g.angleDeg.toFixed(1)}° vel=${Math.round(g.peakVelocityDegPerSec)}deg/s`,
-      );
+      pushLog({
+        kind: 'gesture',
+        type: 'flip-gesture',
+        summary: `${g.type} mag=${g.magnitude.toFixed(2)} ${g.angleDeg.toFixed(1)}°`,
+        expectedShort:
+          g.type === 'flip-up' && overlay
+            ? '→ Expect: dismiss'
+            : `→ Expect: ${g.type === 'flip-right' ? 'next' : g.type === 'flip-left' ? 'prev' : g.type === 'flip-up' ? 'next-region' : 'activate'}`,
+        expectedDetail: e.defaultPrevented
+          ? 'Expected: Gesture was preventDefault()-ed; no command should fire.'
+          : (expectedMap[g.type] ?? 'Dispatch bound command.'),
+        outcomeStatus: e.defaultPrevented ? 'warn' : 'info',
+        raw: { ...g, defaultPrevented: e.defaultPrevented },
+      });
     } else {
       if (mAngle) mAngle.textContent = '—';
       if (barAngle) barAngle.style.width = '0%';
       if (mVel) mVel.textContent = `${g.peakImpulseMps2.toFixed(1)} m/s²`;
       if (barVel)
         barVel.style.width = `${Math.min(100, Math.round((g.peakImpulseMps2 / 15) * 100))}%`;
-      appendLog(
-        `flip-gesture: ${g.type} mag=${g.magnitude.toFixed(2)} z=${g.peakImpulseMps2.toFixed(1)}m/s²`,
-      );
+      pushLog({
+        kind: 'gesture',
+        type: 'flip-gesture',
+        summary: `${g.type} mag=${g.magnitude.toFixed(2)} ${g.peakImpulseMps2.toFixed(1)}m/s²`,
+        expectedShort: g.type === 'back-tap' ? '→ Unbound' : '→ Expect: activate',
+        expectedDetail: e.defaultPrevented
+          ? 'Expected: Gesture was preventDefault()-ed; no command should fire.'
+          : (expectedMap[g.type] ?? 'Telemetry only.'),
+        outcomeStatus: g.type === 'back-tap' ? 'info' : e.defaultPrevented ? 'warn' : 'info',
+        raw: { ...g, defaultPrevented: e.defaultPrevented },
+      });
     }
   });
 
   controller.addEventListener('flip-command', (e) => {
-    const { command, target } = e.detail;
-    const status = e.defaultPrevented ? ' (claimed locally)' : '';
-    appendLog(`flip-command: ${command} on ${target?.label ?? 'root'}${status}`);
+    const { command, target, sourceGesture } = e.detail;
+    const beforeTargetEl = target?.element ?? null;
+    const beforeOverlay = getActiveOverlayDescription();
+    const claimed = e.defaultPrevented;
+
+    // Defer verification one microtask so FlipItController finishes executing the default command
+    queueMicrotask(() => {
+      const afterTarget = controller?.getState().activeTarget ?? null;
+      const afterOverlay = getActiveOverlayDescription();
+      let expectedShort = `→ ${command}`;
+      let expectedDetail = `Expected command "${command}" to execute on ${target?.label ?? 'root'}.`;
+      let outcomeStatus: OutcomeStatus = 'ok';
+
+      if (claimed) {
+        expectedShort = '→ Claimed locally ✓';
+        expectedDetail = `Expected: Local listener on ${target?.label ?? 'DOM'} called preventDefault(); default "${command}" navigation was skipped.`;
+        outcomeStatus = 'warn';
+      } else if (command === 'dismiss') {
+        if (beforeOverlay) {
+          const closed = afterOverlay !== beforeOverlay;
+          expectedShort = closed ? '→ Closed overlay ✓' : '→ Overlay still open ✗';
+          expectedDetail = closed
+            ? `Expected: Close ${beforeOverlay}. Observed: Overlay closed cleanly and targetCount updated to ${controller?.getState().targetCount ?? 0}.`
+            : `Expected: Close ${beforeOverlay}. Observed: Overlay remained open! Check dismissCurrent() or dialog/popover listeners.`;
+          outcomeStatus = closed ? 'ok' : 'fail';
+        } else {
+          expectedShort = '→ No overlay open';
+          expectedDetail =
+            'Expected: Dismiss topmost modal/popover. Observed: No dismissible top-layer overlay was open.';
+          outcomeStatus = 'info';
+        }
+      } else if (command === 'next' || command === 'prev') {
+        const moved = afterTarget?.element !== beforeTargetEl || afterTarget !== null;
+        expectedShort = moved ? `→ Focus: ${afterTarget?.label ?? 'none'} ✓` : '→ No target';
+        expectedDetail = `Expected: Step focus ${command === 'next' ? 'forward' : 'backward'}. Observed: ${target?.label ?? 'none'} → ${afterTarget?.label ?? 'none'}.`;
+        outcomeStatus = moved ? 'ok' : 'warn';
+      } else if (command === 'next-region' || command === 'prev-region') {
+        expectedShort = `→ Region: ${afterTarget?.regionId ?? 'none'} ✓`;
+        expectedDetail = `Expected: Jump to ${command === 'next-region' ? 'next' : 'previous'} landmark region. Observed: ${target?.regionId ?? 'none'} → ${afterTarget?.regionId ?? 'none'} (${afterTarget?.label ?? 'none'}).`;
+        outcomeStatus = afterTarget ? 'ok' : 'warn';
+      } else if (command === 'activate') {
+        expectedShort = target ? `→ Click: ${target.label}` : '→ No target';
+        expectedDetail = target
+          ? `Expected: Dispatch cancelable flip-activate on "${target.label}" and call click() if unprevented.`
+          : 'Expected: Activate current target. Observed: No target was highlighted yet.';
+        outcomeStatus = target ? 'ok' : 'warn';
+      }
+
+      pushLog({
+        kind: 'command',
+        type: 'flip-command',
+        summary: `${command} (${target?.label ?? 'root'})`,
+        expectedShort,
+        expectedDetail,
+        outcomeStatus,
+        raw: {
+          command,
+          target: target?.label ?? null,
+          regionId: target?.regionId ?? null,
+          defaultPrevented: claimed,
+          bubbles: e.bubbles,
+          composed: e.composed,
+          sourceGesture,
+        },
+      });
+    });
   });
 
   controller.addEventListener('flip-activate', (e) => {
-    appendLog(`flip-activate: ${e.detail.target.label}`);
+    pushLog({
+      kind: 'activate',
+      type: 'flip-activate',
+      summary: `${e.detail.target.label}`,
+      expectedShort: e.defaultPrevented ? '→ click() canceled' : '→ click() sent ✓',
+      expectedDetail: e.defaultPrevented
+        ? `Expected: flip-activate was preventDefault()-ed on "${e.detail.target.label}"; synthetic click() skipped.`
+        : `Expected: Synthetic click() dispatched on "${e.detail.target.label}".`,
+      outcomeStatus: e.defaultPrevented ? 'warn' : 'ok',
+      raw: {
+        target: e.detail.target.label,
+        command: e.detail.command,
+        defaultPrevented: e.defaultPrevented,
+      },
+    });
   });
 
   controller.addEventListener('flip-targetchange', (e) => {
-    appendLog(`flip-targetchange: ${e.detail.current?.label ?? 'none'}`);
+    pushLog({
+      kind: 'target',
+      type: 'flip-targetchange',
+      summary: `${e.detail.previous?.label ?? 'none'} → ${e.detail.current?.label ?? 'none'}`,
+      expectedShort: e.detail.current ? `→ ${e.detail.current.regionId}` : '→ none',
+      expectedDetail: `Expected: Highlight ring (data-flip-active="true") moved from "${e.detail.previous?.label ?? 'none'}" to "${e.detail.current?.label ?? 'none'}".`,
+      outcomeStatus: 'info',
+      raw: {
+        previous: e.detail.previous?.label ?? null,
+        current: e.detail.current?.label ?? null,
+        regionId: e.detail.current?.regionId ?? null,
+      },
+    });
     renderState();
   });
 
   renderState();
 }
+
+function scheduleRebuildFromTuning(): void {
+  if (rebuildTimer !== null) clearTimeout(rebuildTimer);
+  rebuildTimer = setTimeout(async () => {
+    rebuildTimer = null;
+    const wasActive =
+      controller?.getState().status === 'active' || controller?.getState().status === 'degraded';
+    mountController(
+      (modeSelect?.value as NavigationMode) ?? 'cycle',
+      (clutchSelect?.value as ClutchMode) ?? 'optional',
+      useVirtual,
+    );
+    if (wasActive) {
+      await controller?.start();
+    }
+    pushLog({
+      kind: 'info',
+      type: 'tuning',
+      summary: 'Applied live tuning',
+      expectedShort: wasActive ? '→ Restarted ✓' : '→ Ready',
+      expectedDetail: `Expected: Rebuilt controller with updated thresholds (${useVirtual ? 'virtual sim' : 'hardware IMU'}).`,
+      outcomeStatus: 'info',
+      raw: { ...tuning },
+    });
+  }, 150);
+}
+
+for (const { key, format } of SLIDER_META) {
+  const input = document.getElementById(`tune-${key}`) as HTMLInputElement | null;
+  const out = document.getElementById(`val-${key}`);
+  input?.addEventListener('input', () => {
+    const val = Number(input.value);
+    (tuning as unknown as Record<string, number | boolean | string>)[key] = val;
+    if (out) out.textContent = format(val);
+    scheduleRebuildFromTuning();
+  });
+}
+
+const checkboxBindings: Array<{ id: string; key: keyof TuningState }> = [
+  { id: 'tune-autoRecalibrateWhileClutched', key: 'autoRecalibrateWhileClutched' },
+  { id: 'tune-viewportOnly', key: 'viewportOnly' },
+  { id: 'tune-haptics', key: 'haptics' },
+  { id: 'tune-pauseOnHidden', key: 'pauseOnHidden' },
+  { id: 'tune-dispatchDomEvents', key: 'dispatchDomEvents' },
+  { id: 'tune-preferGenericSensors', key: 'preferGenericSensors' },
+];
+
+for (const { id, key } of checkboxBindings) {
+  const el = document.getElementById(id) as HTMLInputElement | null;
+  el?.addEventListener('change', () => {
+    (tuning as unknown as Record<string, number | boolean | string>)[key] = el.checked;
+    scheduleRebuildFromTuning();
+  });
+}
+
+const focusStrategySelect = document.getElementById(
+  'tune-focusStrategy',
+) as HTMLSelectElement | null;
+focusStrategySelect?.addEventListener('change', () => {
+  tuning.focusStrategy = focusStrategySelect.value as 'attribute' | 'native-focus';
+  scheduleRebuildFromTuning();
+});
+
+resetTuningBtn?.addEventListener('click', () => {
+  tuning = { ...DEFAULT_TUNING };
+  syncTuningUI();
+  scheduleRebuildFromTuning();
+});
 
 async function ensureVirtualStarted(): Promise<void> {
   if (!useVirtual) {
@@ -305,9 +854,18 @@ enableBtn?.addEventListener('click', async () => {
   if (!controller) return;
   const perm = await controller.requestPermission();
   if (!perm.ok) {
-    appendLog(`permission failed: ${perm.error.code}`);
-    if (statusLine)
+    pushLog({
+      kind: 'error',
+      type: 'permission',
+      summary: perm.error.code,
+      expectedShort: '→ Prompt denied',
+      expectedDetail: `Expected: Browser permission grant. Observed: ${perm.error.message}`,
+      outcomeStatus: 'fail',
+      raw: { ...perm.error },
+    });
+    if (statusLine) {
       statusLine.textContent = `Permission (${perm.error.code}): ${perm.error.message}`;
+    }
     return;
   }
   const started = await controller.start();
@@ -316,13 +874,22 @@ enableBtn?.addEventListener('click', async () => {
       ? 'Hardware sensors active — tilt or flip!'
       : `Start failed (${started.error.code}): ${started.error.message}`;
   }
-  appendLog(started.ok ? 'hardware sensors started' : `start error: ${started.error.code}`);
+  pushLog({
+    kind: started.ok ? 'info' : 'error',
+    type: 'start',
+    summary: started.ok ? 'hardware IMU active' : started.error.code,
+    expectedShort: started.ok ? '→ Listening ✓' : '→ Start failed',
+    expectedDetail: started.ok
+      ? 'Expected: Receive DeviceMotion/Orientation events and auto-recalibrate when settled.'
+      : `Expected: Start sensor source. Observed: ${started.error.message}`,
+    outcomeStatus: started.ok ? 'ok' : 'fail',
+    raw: started.ok ? { ok: true } : { ...started.error },
+  });
   renderState();
 });
 
 recalibrateBtn?.addEventListener('click', () => {
   controller?.recalibrate();
-  appendLog('recalibrated baseline posture');
 });
 
 stopBtn?.addEventListener('click', () => {
@@ -352,7 +919,6 @@ modeSelect?.addEventListener('change', async () => {
     useVirtual,
   );
   if (wasActive) await controller?.start();
-  appendLog(`mode -> ${modeSelect.value}`);
 });
 
 clutchSelect?.addEventListener('change', async () => {
@@ -363,7 +929,6 @@ clutchSelect?.addEventListener('change', async () => {
     useVirtual,
   );
   if (wasActive) await controller?.start();
-  appendLog(`clutch -> ${clutchSelect.value}`);
 });
 
 for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-sim]')) {
@@ -403,12 +968,42 @@ document.getElementById('sim-tilt-zero')?.addEventListener('click', async () => 
   virtualSource.emitMotion({ accelerationIncludingGravity: { x: 0, y: 9.8, z: 0 } });
 });
 
-clearLogBtn?.addEventListener('click', () => {
-  if (logEl) logEl.innerHTML = '';
+document.getElementById('sim-hold-recal')?.addEventListener('click', async () => {
+  await ensureVirtualStarted();
+  // Emit a 25° shifted posture held steady past autoRecalibrateDelayMs
+  const rad = (25 * Math.PI) / 180;
+  const g25 = { x: -9.8 * Math.sin(rad), y: 9.8 * Math.cos(rad), z: 0 };
+  const steps = Math.max(4, Math.ceil((tuning.autoRecalibrateDelayMs + 200) / 100));
+  const baseTs = performance.now();
+  virtualSource.emitMotion({
+    timestamp: baseTs,
+    intervalMs: 16,
+    accelerationIncludingGravity: { x: 0, y: 9.8, z: 0 },
+  });
+  for (let i = 1; i <= steps; i++) {
+    virtualSource.emitMotion({
+      timestamp: baseTs + i * 100,
+      intervalMs: 100,
+      accelerationIncludingGravity: g25,
+      rotationRate: { alpha: 0, beta: 0, gamma: 5 },
+    });
+  }
+});
+
+clearLogBtn?.addEventListener('click', clearLogs);
+pinnedClearBtn?.addEventListener('click', clearLogs);
+
+pinModeSelect?.addEventListener('change', () => {
+  applyPinMode(pinModeSelect.value as PinMode);
+});
+
+pinnedModeSelect?.addEventListener('change', () => {
+  applyPinMode(pinnedModeSelect.value as PinMode);
 });
 
 openDialogBtn?.addEventListener('click', () => {
   demoDialog?.showModal();
+  raisePinnedDock();
   controller?.refreshTargets();
 });
 
@@ -418,7 +1013,15 @@ dialogCloseBtn?.addEventListener('click', () => {
 });
 
 dialogActionBtn?.addEventListener('click', () => {
-  appendLog('dialog primary action clicked');
+  pushLog({
+    kind: 'info',
+    type: 'dom-click',
+    summary: 'Modal Primary Action clicked',
+    expectedShort: '→ Handled ✓',
+    expectedDetail: 'Expected: Native click event fired on #dialog-action-btn inside open dialog.',
+    outcomeStatus: 'ok',
+    raw: { target: 'dialog-action-btn' },
+  });
 });
 
 for (const card of document.querySelectorAll<HTMLButtonElement>('[data-card]')) {
@@ -428,9 +1031,27 @@ for (const card of document.querySelectorAll<HTMLButtonElement>('[data-card]')) 
     const label = card.dataset.card ?? 'Card';
     const small = card.querySelector('small');
     if (small) small.textContent = `Activated ${count}×`;
-    appendLog(`DOM click: ${label} (${count}×)`);
+    pushLog({
+      kind: 'info',
+      type: 'dom-click',
+      summary: `${label} (${count}×)`,
+      expectedShort: '→ Handled ✓',
+      expectedDetail: `Expected: Native click fired on card "${label}".`,
+      outcomeStatus: 'ok',
+      raw: { target: label, count },
+    });
   });
 }
 
+syncTuningUI();
 mountController('cycle', 'optional', true);
-appendLog('Testbench ready — click any Desktop Simulator button or Enable Motion.');
+pushLog({
+  kind: 'info',
+  type: 'ready',
+  summary: 'Testbench ready',
+  expectedShort: '→ Try Simulator or IMU',
+  expectedDetail:
+    'Expected: Use Desktop Simulator buttons immediately, or tap Enable Motion on a mobile device. Pin Log to Latest Toast or Full Log to keep outcomes visible while interacting.',
+  outcomeStatus: 'info',
+  raw: { version: '0.1.0' },
+});

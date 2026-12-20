@@ -86,6 +86,9 @@ function getComputedStyleSafe(el: Element, win: Window | null): CSSStyleDeclarat
 }
 
 function isSubtreeSkipped(el: Element, win: Window | null): boolean {
+  if (el.hasAttribute('data-flip-ignore')) {
+    return true;
+  }
   if (el.hasAttribute('inert')) {
     return true;
   }

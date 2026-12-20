@@ -199,4 +199,52 @@ describe('flip-it end-to-end integration (unmocked)', () => {
 
     controller.destroy();
   });
+
+  it('fires flip-recalibrate (auto) and resets tilt to neutral after holding a shifted posture', async () => {
+    const source = createVirtualSensorSource();
+    const controller = createFlipIt({
+      source,
+      navigator: { mode: 'headless' },
+      gestures: { autoRecalibrateDelayMs: 1200 },
+      watchdogTimeoutMs: 0,
+    });
+    await controller.start();
+
+    const recals: Array<{ reason: string; timestamp: number }> = [];
+    const tilts: Array<{ tiltX: number; tiltY: number }> = [];
+    controller.addEventListener('flip-recalibrate', (event) => {
+      recals.push(event.detail);
+    });
+    controller.addEventListener('flip-gesture', (event) => {
+      if (event.detail.kind === 'continuous') {
+        tilts.push({ tiltX: event.detail.tiltX, tiltY: event.detail.tiltY });
+      }
+    });
+
+    // Establish initial upright baseline
+    source.emitMotion({
+      timestamp: 0,
+      intervalMs: 16,
+      accelerationIncludingGravity: { x: 0, y: 9.8, z: 0 },
+    });
+
+    // Shift 25° right and hold steady with minor handheld tremor
+    const rad = (25 * Math.PI) / 180;
+    const g25 = { x: -9.8 * Math.sin(rad), y: 9.8 * Math.cos(rad), z: 0 };
+    for (let t = 100; t <= 1400; t += 100) {
+      source.emitMotion({
+        timestamp: t,
+        intervalMs: 100,
+        accelerationIncludingGravity: g25,
+        rotationRate: { alpha: 0, beta: 0, gamma: 5 },
+      });
+    }
+
+    expect(recals).toHaveLength(1);
+    expect(recals[0]?.reason).toBe('auto');
+    expect(tilts[0]?.tiltX ?? 0).toBeGreaterThan(0);
+    expect(tilts.at(-1)).toEqual({ tiltX: 0, tiltY: 0 });
+
+    controller.destroy();
+  });
 });

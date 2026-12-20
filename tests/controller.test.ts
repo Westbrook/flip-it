@@ -8,11 +8,13 @@ import type {
   FlipCommandDetail,
   FlipError,
   FlipGestureEvent,
+  FlipRecalibrateDetail,
   FlipResult,
   FlipState,
   FlipTarget,
   FlipTargetChangeDetail,
   GestureRecognizer,
+  GestureRecognizerHooks,
   MotionSample,
   NavigatorOptions,
   OrientationSample,
@@ -27,6 +29,7 @@ interface MockRecognizerControl {
   clutchedHistory: boolean[];
   recalibrateCount: number;
   resetCount: number;
+  onAutoRecalibrate: ((timestamp: number) => void) | undefined;
 }
 
 const recognizerControl: MockRecognizerControl = {
@@ -36,6 +39,7 @@ const recognizerControl: MockRecognizerControl = {
   clutchedHistory: [],
   recalibrateCount: 0,
   resetCount: 0,
+  onAutoRecalibrate: undefined,
 };
 
 const domControl = {
@@ -79,20 +83,26 @@ function toFlipTarget(element: HTMLElement): FlipTarget {
 }
 
 vi.mock('../src/gestures.js', () => ({
-  createGestureRecognizer: (): GestureRecognizer => ({
-    pushMotion: (sample) => recognizerControl.motionHandler(sample),
-    pushOrientation: (sample) => recognizerControl.orientationHandler(sample),
-    setClutched: (active) => {
-      recognizerControl.clutchedHistory.push(active);
-    },
-    isDegradedGyro: () => recognizerControl.degradedGyro,
-    recalibrate: () => {
-      recognizerControl.recalibrateCount += 1;
-    },
-    reset: () => {
-      recognizerControl.resetCount += 1;
-    },
-  }),
+  createGestureRecognizer: (
+    _options?: unknown,
+    hooks?: GestureRecognizerHooks,
+  ): GestureRecognizer => {
+    recognizerControl.onAutoRecalibrate = hooks?.onAutoRecalibrate;
+    return {
+      pushMotion: (sample) => recognizerControl.motionHandler(sample),
+      pushOrientation: (sample) => recognizerControl.orientationHandler(sample),
+      setClutched: (active) => {
+        recognizerControl.clutchedHistory.push(active);
+      },
+      isDegradedGyro: () => recognizerControl.degradedGyro,
+      recalibrate: () => {
+        recognizerControl.recalibrateCount += 1;
+      },
+      reset: () => {
+        recognizerControl.resetCount += 1;
+      },
+    };
+  },
 }));
 
 vi.mock('../src/dom.js', () => ({
@@ -1083,6 +1093,45 @@ describe('FlipItController', () => {
     // recalibrate via dispatch
     expect(controller.dispatch('recalibrate')).toBe(true);
     expect(recognizerControl.recalibrateCount).toBe(1);
+
+    controller.destroy();
+  });
+
+  it('emits non-bubbling flip-recalibrate events for manual, clutch, and auto triggers', async () => {
+    const root = document.createElement('div');
+    document.body.appendChild(root);
+    const source = createMockSensorSource();
+    const controller = createFlipIt({
+      source,
+      navigator: { root },
+      watchdogTimeoutMs: 0,
+    });
+    await controller.start();
+
+    const ctrlRecals: FlipRecalibrateDetail[] = [];
+    const domRecals: FlipRecalibrateDetail[] = [];
+    controller.addEventListener('flip-recalibrate', (e) => {
+      expect(e.bubbles).toBe(false);
+      ctrlRecals.push(e.detail);
+    });
+    root.addEventListener('flip-recalibrate', (e) => {
+      expect(e.bubbles).toBe(false);
+      domRecals.push(e.detail);
+    });
+
+    // Manual
+    controller.recalibrate();
+    // Clutch engage (only fires on false -> true transition)
+    source.emitClutch({ active: true, timestamp: 200 });
+    source.emitClutch({ active: true, timestamp: 250 });
+    source.emitClutch({ active: false, timestamp: 300 });
+    // Auto via hook
+    recognizerControl.onAutoRecalibrate?.(1500);
+
+    expect(ctrlRecals.map((r) => r.reason)).toEqual(['manual', 'clutch', 'auto']);
+    expect(domRecals.map((r) => r.reason)).toEqual(['manual', 'clutch', 'auto']);
+    expect(ctrlRecals[1]?.timestamp).toBe(200);
+    expect(ctrlRecals[2]?.timestamp).toBe(1500);
 
     controller.destroy();
   });

@@ -190,6 +190,14 @@ export interface GestureThresholds {
   readonly tiltDeadzoneDeg?: number;
   /** Tilt angle in degrees mapped to full-scale +/-1.0 (default: 28) */
   readonly tiltMaxAngleDeg?: number;
+  /** Debounce window in ms for ongoing stillness posture recapture; 0 disables (default: 1200) */
+  readonly autoRecalibrateDelayMs?: number;
+  /** Max total angular rate in deg/s considered settled for auto-recalibration (default: 18) */
+  readonly autoRecalibrateVelocityDegPerSec?: number;
+  /** Max gravity-vector cone radius in degrees considered settled for auto-recalibration (default: 4) */
+  readonly autoRecalibrateRadiusDeg?: number;
+  /** Allow ongoing auto-recalibration while thumb-clutched (default: false) */
+  readonly autoRecalibrateWhileClutched?: boolean;
 }
 
 export interface ClutchOptions {
@@ -270,12 +278,20 @@ export interface FlipTargetChangeDetail {
   readonly current: FlipTarget | null;
 }
 
+export type RecalibrateReason = 'manual' | 'auto' | 'clutch';
+
+export interface FlipRecalibrateDetail {
+  readonly reason: RecalibrateReason;
+  readonly timestamp: number;
+}
+
 export interface FlipEventMap<TCommand extends string = DefaultFlipCommand> {
   'flip-gesture': CustomEvent<FlipGestureEvent>;
   'flip-command': CustomEvent<FlipCommandDetail<TCommand>>;
   'flip-activate': CustomEvent<FlipActivateDetail<TCommand>>;
   'flip-targetchange': CustomEvent<FlipTargetChangeDetail>;
   'flip-statechange': CustomEvent<FlipState>;
+  'flip-recalibrate': CustomEvent<FlipRecalibrateDetail>;
   'flip-error': CustomEvent<FlipError>;
 }
 
@@ -316,6 +332,10 @@ export interface FlipController<TCommand extends string = DefaultFlipCommand>
   ): void;
   destroy(): void;
   [Symbol.dispose](): void;
+}
+
+export interface GestureRecognizerHooks {
+  readonly onAutoRecalibrate?: (timestamp: number) => void;
 }
 
 export interface GestureRecognizer {
@@ -369,6 +389,7 @@ declare global {
     'flip-activate': CustomEvent<FlipActivateDetail<DefaultFlipCommand>>;
     'flip-targetchange': CustomEvent<FlipTargetChangeDetail>;
     'flip-statechange': CustomEvent<FlipState>;
+    'flip-recalibrate': CustomEvent<FlipRecalibrateDetail>;
     'flip-error': CustomEvent<FlipError>;
   }
 
@@ -378,6 +399,7 @@ declare global {
     'flip-activate': CustomEvent<FlipActivateDetail<DefaultFlipCommand>>;
     'flip-targetchange': CustomEvent<FlipTargetChangeDetail>;
     'flip-statechange': CustomEvent<FlipState>;
+    'flip-recalibrate': CustomEvent<FlipRecalibrateDetail>;
     'flip-error': CustomEvent<FlipError>;
   }
 }

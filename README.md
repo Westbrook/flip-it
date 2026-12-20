@@ -58,11 +58,23 @@ enableButton.addEventListener('click', async () => {
 - **Global lifecycle & telemetry events** (dispatched on the controller and `options.eventTarget`, non-bubbling):
   - `flip-gesture` (`CustomEvent<FlipGestureEvent>`)
   - `flip-statechange` (`CustomEvent<FlipState>`)
+  - `flip-recalibrate` (`CustomEvent<FlipRecalibrateDetail>` — `'manual' | 'auto' | 'clutch'`)
   - `flip-error` (`CustomEvent<FlipError>`)
 - **Bubbling, `composed` DOM interaction events** (dispatched from the active target/root with `bubbles: true`, `composed: true`):
   - `flip-command` (`CustomEvent<FlipCommandDetail>`) — cancelable via `event.preventDefault()`
   - `flip-activate` (`CustomEvent<FlipActivateDetail>`) — cancelable before synthetic activation
   - `flip-targetchange` (`CustomEvent<FlipTargetChangeDetail>`)
+
+## Ongoing Auto-Recalibration & Overlay Exclusion
+
+To avoid getting stranded off-center as your grip shifts, `flip-it` continuously recaptures the neutral gravity baseline using a two-tier debounced tracker:
+
+- `autoRecalibrateDelayMs` (default `1200`; `0` disables): continuous stillness window before snapping baseline to the settled angle and emitting `flip-recalibrate` (`reason: 'auto'`).
+- `autoRecalibrateVelocityDegPerSec` (default `18`): max angular rate considered settled (tolerates handheld tremor).
+- `autoRecalibrateRadiusDeg` (default `4`): max gravity cone drift allowed within the stillness window.
+- `autoRecalibrateWhileClutched` (default `false`): pauses auto-recalibration during an active thumb-clutch hold.
+
+Add `data-flip-ignore` to floating HUDs, debug drawers, or pinned toasts so DOM scanning and top-layer modal detection skip them completely.
 
 ## Scalar Flip Data
 

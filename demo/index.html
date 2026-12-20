@@ -27,7 +27,7 @@
 
       body {
         margin: 0;
-        padding: env(safe-area-inset-top, 12px) 12px calc(env(safe-area-inset-bottom, 16px) + 16px);
+        padding: env(safe-area-inset-top, 12px) 12px calc(env(safe-area-inset-bottom, 16px) + 120px);
         background: var(--bg);
         color: var(--text);
         line-height: 1.4;
@@ -93,6 +93,14 @@
         min-height: 36px;
       }
 
+      button.compact,
+      select.compact {
+        font-size: 0.75rem;
+        padding: 4px 8px;
+        min-height: 28px;
+        border-radius: 8px;
+      }
+
       button.primary {
         background: var(--accent);
         color: #082f49;
@@ -135,6 +143,13 @@
         border-color: color-mix(in srgb, var(--err) 40%, transparent);
       }
 
+      .badge.pulse {
+        color: #082f49;
+        background: var(--accent);
+        border-color: var(--accent);
+        font-weight: 600;
+      }
+
       .controls-grid {
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -147,6 +162,82 @@
         gap: 4px;
         font-size: 0.75rem;
         color: var(--muted);
+      }
+
+      .tuning-details {
+        margin-top: 10px;
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        background: var(--bg);
+        padding: 8px 10px;
+      }
+
+      .tuning-details > summary {
+        cursor: pointer;
+        font-size: 0.82rem;
+        font-weight: 600;
+        color: var(--text);
+        list-style-position: inside;
+      }
+
+      .tuning-group {
+        margin-top: 10px;
+        padding-top: 8px;
+        border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+      }
+
+      .tuning-group h3 {
+        margin: 0 0 8px;
+        font-size: 0.74rem;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        color: var(--accent);
+      }
+
+      .tuning-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+        gap: 10px;
+      }
+
+      .slider-field {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        font-size: 0.74rem;
+        color: var(--muted);
+      }
+
+      .slider-head {
+        display: flex;
+        justify-content: space-between;
+        gap: 6px;
+      }
+
+      .slider-head strong {
+        color: var(--text);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .slider-field input[type='range'] {
+        width: 100%;
+        accent-color: var(--accent);
+        margin: 0;
+      }
+
+      .check-field {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 0.78rem;
+        color: var(--text);
+        padding-top: 6px;
+      }
+
+      .check-field input[type='checkbox'] {
+        width: 16px;
+        height: 16px;
+        accent-color: var(--accent);
       }
 
       .hud {
@@ -192,11 +283,6 @@
         flex-direction: column;
         gap: 3px;
         font-size: 0.78rem;
-      }
-
-      .metric-row header-line {
-        display: flex;
-        justify-content: space-between;
       }
 
       .metric-head {
@@ -268,26 +354,172 @@
         margin: 0 0 8px;
       }
 
+      /* Disclosable raw-vs-expected event log */
       .event-log {
-        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-        font-size: 0.72rem;
         background: var(--bg);
         border: 1px solid var(--border);
         border-radius: 10px;
-        padding: 8px;
-        max-height: 200px;
+        padding: 6px;
+        max-height: 280px;
         overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+
+      .log-item {
+        border: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
+        border-radius: 8px;
+        background: var(--surface);
+        overflow: hidden;
+      }
+
+      .log-item > summary {
+        cursor: pointer;
+        padding: 6px 8px;
+        font-size: 0.73rem;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+        list-style: none;
+      }
+
+      .log-item > summary::-webkit-details-marker {
+        display: none;
+      }
+
+      .log-time {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        color: var(--muted);
+        font-size: 0.68rem;
+      }
+
+      .log-type {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-weight: 600;
+        font-size: 0.68rem;
+        padding: 1px 6px;
+        border-radius: 999px;
+        background: color-mix(in srgb, var(--accent) 18%, transparent);
+        color: var(--accent);
+      }
+
+      .log-type.command {
+        background: color-mix(in srgb, var(--accent-2) 22%, transparent);
+        color: #ddd6fe;
+      }
+
+      .log-type.error {
+        background: color-mix(in srgb, var(--err) 22%, transparent);
+        color: var(--err);
+      }
+
+      .log-type.recal {
+        background: color-mix(in srgb, var(--ok) 20%, transparent);
+        color: var(--ok);
+      }
+
+      .log-summary-text {
+        color: var(--text);
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 0.71rem;
+      }
+
+      .log-expected-pill {
+        margin-left: auto;
+        font-size: 0.69rem;
+        padding: 1px 6px;
+        border-radius: 6px;
+        background: var(--bg);
+        color: var(--muted);
+      }
+
+      .log-expected-pill.ok {
+        color: var(--ok);
+      }
+
+      .log-expected-pill.fail {
+        color: var(--err);
+      }
+
+      .log-expected-pill.warn {
+        color: var(--warn);
+      }
+
+      .log-body {
+        border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+        padding: 8px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        background: color-mix(in srgb, var(--bg) 75%, var(--surface));
+      }
+
+      .log-section-label {
+        font-size: 0.67rem;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        color: var(--muted);
+        margin-bottom: 2px;
+      }
+
+      .log-expected-box {
+        font-size: 0.74rem;
+        color: var(--text);
+        line-height: 1.35;
+      }
+
+      .log-raw {
+        margin: 0;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 0.69rem;
+        color: #cbd5e1;
         white-space: pre-wrap;
         word-break: break-word;
       }
 
-      .log-entry {
-        padding: 4px 0;
-        border-bottom: 1px solid color-mix(in srgb, var(--border) 50%, transparent);
+      /* Opt-in bottom pinned dock (toast or full drawer) */
+      .pinned-dock {
+        position: fixed;
+        inset: auto 0 0 0;
+        width: 100%;
+        margin: 0;
+        border: 0;
+        border-top: 1px solid var(--accent);
+        background: color-mix(in srgb, var(--bg) 96%, transparent);
+        color: var(--text);
+        padding: 8px 10px calc(env(safe-area-inset-bottom, 8px) + 8px);
+        z-index: 9999;
+        box-shadow: 0 -8px 28px rgb(2 6 23 / 0.65);
       }
 
-      .log-entry:last-child {
-        border-bottom: 0;
+      .pinned-dock[hidden] {
+        display: none;
+      }
+
+      .pinned-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 6px;
+      }
+
+      .pinned-bar-title {
+        font-size: 0.72rem;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: var(--accent);
+      }
+
+      .pinned-drawer-list {
+        max-height: 36vh;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
       }
 
       dialog {
@@ -303,7 +535,7 @@
         background: rgb(2 6 23 / 0.75);
       }
 
-      [popover] {
+      #demo-popover {
         background: var(--surface-2);
         color: var(--text);
         border: 1px solid var(--accent);
@@ -356,12 +588,149 @@
           </select>
         </label>
       </div>
+
+      <details id="tuning-panel" class="tuning-details" data-flip-ignore>
+        <summary>Tuning &amp; Thresholds (all live parameters)</summary>
+        <div class="row" style="margin-top: 8px; justify-content: space-between">
+          <span style="font-size: 0.72rem; color: var(--muted)">Changes apply live (preserving active source).</span>
+          <button id="reset-tuning-btn" class="compact" type="button">Reset Defaults</button>
+        </div>
+
+        <div class="tuning-group">
+          <h3>Flip Gestures</h3>
+          <div class="tuning-grid">
+            <label class="slider-field">
+              <span class="slider-head"><span>flipVelocityDegPerSec</span><strong id="val-flipVelocityDegPerSec">110°/s</strong></span>
+              <input id="tune-flipVelocityDegPerSec" type="range" min="50" max="250" step="5" value="110" />
+            </label>
+            <label class="slider-field">
+              <span class="slider-head"><span>flipMaxVelocityDegPerSec</span><strong id="val-flipMaxVelocityDegPerSec">320°/s</strong></span>
+              <input id="tune-flipMaxVelocityDegPerSec" type="range" min="180" max="600" step="10" value="320" />
+            </label>
+            <label class="slider-field">
+              <span class="slider-head"><span>flipMinAngleDeg</span><strong id="val-flipMinAngleDeg">12°</strong></span>
+              <input id="tune-flipMinAngleDeg" type="range" min="4" max="35" step="1" value="12" />
+            </label>
+            <label class="slider-field">
+              <span class="slider-head"><span>flipMaxAngleDeg</span><strong id="val-flipMaxAngleDeg">50°</strong></span>
+              <input id="tune-flipMaxAngleDeg" type="range" min="20" max="90" step="1" value="50" />
+            </label>
+            <label class="slider-field">
+              <span class="slider-head"><span>peakCaptureWindowMs</span><strong id="val-peakCaptureWindowMs">160 ms</strong></span>
+              <input id="tune-peakCaptureWindowMs" type="range" min="60" max="320" step="10" value="160" />
+            </label>
+            <label class="slider-field">
+              <span class="slider-head"><span>flipCooldownMs</span><strong id="val-flipCooldownMs">320 ms</strong></span>
+              <input id="tune-flipCooldownMs" type="range" min="100" max="800" step="10" value="320" />
+            </label>
+          </div>
+        </div>
+
+        <div class="tuning-group">
+          <h3>Back-Tap</h3>
+          <div class="tuning-grid">
+            <label class="slider-field">
+              <span class="slider-head"><span>backTapImpulseMps2</span><strong id="val-backTapImpulseMps2">5.5 m/s²</strong></span>
+              <input id="tune-backTapImpulseMps2" type="range" min="2" max="12" step="0.5" value="5.5" />
+            </label>
+            <label class="slider-field">
+              <span class="slider-head"><span>backTapMaxImpulseMps2</span><strong id="val-backTapMaxImpulseMps2">15.0 m/s²</strong></span>
+              <input id="tune-backTapMaxImpulseMps2" type="range" min="8" max="30" step="0.5" value="15" />
+            </label>
+            <label class="slider-field">
+              <span class="slider-head"><span>backTapMaxRotationDegPerSec</span><strong id="val-backTapMaxRotationDegPerSec">45°/s</strong></span>
+              <input id="tune-backTapMaxRotationDegPerSec" type="range" min="15" max="120" step="5" value="45" />
+            </label>
+            <label class="slider-field">
+              <span class="slider-head"><span>doubleTapWindowMs</span><strong id="val-doubleTapWindowMs">380 ms</strong></span>
+              <input id="tune-doubleTapWindowMs" type="range" min="150" max="700" step="10" value="380" />
+            </label>
+          </div>
+        </div>
+
+        <div class="tuning-group">
+          <h3>Tilt &amp; Ongoing Auto-Recalibration</h3>
+          <div class="tuning-grid">
+            <label class="slider-field">
+              <span class="slider-head"><span>tiltDeadzoneDeg</span><strong id="val-tiltDeadzoneDeg">6°</strong></span>
+              <input id="tune-tiltDeadzoneDeg" type="range" min="1" max="20" step="1" value="6" />
+            </label>
+            <label class="slider-field">
+              <span class="slider-head"><span>tiltMaxAngleDeg</span><strong id="val-tiltMaxAngleDeg">28°</strong></span>
+              <input id="tune-tiltMaxAngleDeg" type="range" min="10" max="60" step="1" value="28" />
+            </label>
+            <label class="slider-field">
+              <span class="slider-head"><span>autoRecalibrateDelayMs</span><strong id="val-autoRecalibrateDelayMs">1200 ms</strong></span>
+              <input id="tune-autoRecalibrateDelayMs" type="range" min="0" max="4000" step="100" value="1200" />
+            </label>
+            <label class="slider-field">
+              <span class="slider-head"><span>autoRecalibrateVelocityDegPerSec</span><strong id="val-autoRecalibrateVelocityDegPerSec">18°/s</strong></span>
+              <input id="tune-autoRecalibrateVelocityDegPerSec" type="range" min="5" max="45" step="1" value="18" />
+            </label>
+            <label class="slider-field">
+              <span class="slider-head"><span>autoRecalibrateRadiusDeg</span><strong id="val-autoRecalibrateRadiusDeg">4.0°</strong></span>
+              <input id="tune-autoRecalibrateRadiusDeg" type="range" min="1" max="15" step="0.5" value="4" />
+            </label>
+            <label class="check-field">
+              <input id="tune-autoRecalibrateWhileClutched" type="checkbox" />
+              autoRecalibrateWhileClutched
+            </label>
+          </div>
+        </div>
+
+        <div class="tuning-group">
+          <h3>Clutch, Navigator &amp; Runtime</h3>
+          <div class="tuning-grid">
+            <label class="slider-field">
+              <span class="slider-head"><span>clutch.holdDelayMs</span><strong id="val-holdDelayMs">140 ms</strong></span>
+              <input id="tune-holdDelayMs" type="range" min="0" max="500" step="10" value="140" />
+            </label>
+            <label class="slider-field">
+              <span class="slider-head"><span>navigator.scrollStepPx</span><strong id="val-scrollStepPx">240 px</strong></span>
+              <input id="tune-scrollStepPx" type="range" min="60" max="600" step="20" value="240" />
+            </label>
+            <label class="slider-field">
+              <span class="slider-head"><span>watchdogTimeoutMs</span><strong id="val-watchdogTimeoutMs">1500 ms</strong></span>
+              <input id="tune-watchdogTimeoutMs" type="range" min="0" max="5000" step="100" value="1500" />
+            </label>
+            <label class="control-field">
+              navigator.focusStrategy
+              <select id="tune-focusStrategy">
+                <option value="attribute" selected>attribute</option>
+                <option value="native-focus">native-focus</option>
+              </select>
+            </label>
+            <label class="check-field">
+              <input id="tune-viewportOnly" type="checkbox" />
+              navigator.viewportOnly
+            </label>
+            <label class="check-field">
+              <input id="tune-haptics" type="checkbox" checked />
+              haptics
+            </label>
+            <label class="check-field">
+              <input id="tune-pauseOnHidden" type="checkbox" checked />
+              pauseOnHidden
+            </label>
+            <label class="check-field">
+              <input id="tune-dispatchDomEvents" type="checkbox" checked />
+              dispatchDomEvents
+            </label>
+            <label class="check-field">
+              <input id="tune-preferGenericSensors" type="checkbox" />
+              preferGenericSensors
+            </label>
+          </div>
+        </div>
+      </details>
+
       <div id="capability-badges" class="badges"></div>
       <div class="badges" id="state-badges">
         <span class="badge" id="badge-status">status: idle</span>
         <span class="badge" id="badge-clutch">clutch: off</span>
         <span class="badge" id="badge-hand">hand: unknown</span>
         <span class="badge" id="badge-gyro">gyro: ok</span>
+        <span class="badge" id="badge-recal">recal: —</span>
         <span class="badge" id="badge-target">target: none</span>
       </div>
     </section>
@@ -449,16 +818,45 @@
         <button type="button" id="sim-tilt-tl">Tilt Top-Left</button>
         <button type="button" id="sim-tilt-br">Tilt Bottom-Right</button>
         <button type="button" id="sim-tilt-zero">Tilt Neutral</button>
+        <button type="button" id="sim-hold-recal">Hold 25° (Auto-Recal)</button>
       </div>
     </aside>
 
-    <footer>
-      <div class="row" style="justify-content: space-between; margin-bottom: 6px">
-        <h2 class="section-title" style="margin: 0">Split Hybrid Event Log</h2>
-        <button type="button" id="clear-log-btn">Clear</button>
+    <footer data-flip-ignore>
+      <div class="row" style="justify-content: space-between; margin-bottom: 8px">
+        <h2 class="section-title" style="margin: 0">Split Hybrid Event Log (Raw vs. Expected)</h2>
+        <div class="row">
+          <label style="font-size: 0.72rem; color: var(--muted); display: flex; align-items: center; gap: 6px">
+            Pin Log
+            <select id="pin-mode-select" class="compact">
+              <option value="off" selected>Off</option>
+              <option value="toast">Latest Toast</option>
+              <option value="drawer">Full Log</option>
+            </select>
+          </label>
+          <button type="button" id="clear-log-btn" class="compact">Clear</button>
+        </div>
       </div>
+      <p style="margin: 0 0 8px; font-size: 0.72rem; color: var(--muted)">
+        Tap any row to disclose expected page response, observed verification, and raw event JSON.
+      </p>
       <div id="event-log" class="event-log" aria-live="polite"></div>
     </footer>
+
+    <div id="pinned-dock" class="pinned-dock" data-flip-ignore popover="manual" hidden>
+      <div class="pinned-bar">
+        <span id="pinned-bar-title" class="pinned-bar-title">Latest Event</span>
+        <div class="row" style="gap: 4px">
+          <select id="pinned-mode-select" class="compact" aria-label="Pinned log mode">
+            <option value="toast">Toast</option>
+            <option value="drawer">Full Log</option>
+            <option value="off">Unpin</option>
+          </select>
+          <button type="button" id="pinned-clear-btn" class="compact">Clear</button>
+        </div>
+      </div>
+      <div id="pinned-content"></div>
+    </div>
 
     <dialog id="demo-dialog" aria-modal="true" aria-label="Modal Top Layer">
       <h2 style="margin-top: 0">Top-Layer Modal</h2>

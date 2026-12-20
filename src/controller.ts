@@ -25,6 +25,7 @@ import type {
   MotionSample,
   NavigationMode,
   OrientationSample,
+  RecalibrateReason,
   SensorSource,
   TiltGestureEvent,
 } from './types.js';
@@ -99,7 +100,9 @@ export class FlipItController<TCommand extends string = DefaultFlipCommand>
     super();
 
     this.#source = options?.source ?? createBrowserSensorSource({ clutch: options?.clutch });
-    this.#recognizer = createGestureRecognizer(options?.gestures);
+    this.#recognizer = createGestureRecognizer(options?.gestures, {
+      onAutoRecalibrate: (timestamp) => this.#emitRecalibrate('auto', timestamp),
+    });
     this.#mode = options?.navigator?.mode ?? 'cycle';
     this.#isHeadless = this.#mode === 'headless';
     this.#signal = options?.signal;
@@ -248,6 +251,7 @@ export class FlipItController<TCommand extends string = DefaultFlipCommand>
     this.#recognizer.recalibrate();
     this.#lastAutoScrollAt = -Infinity;
     this.#wasDegradedGyro = this.#recognizer.isDegradedGyro();
+    this.#emitRecalibrate('manual', Date.now());
   }
 
   dispatch(command: TCommand): boolean {
@@ -466,9 +470,13 @@ export class FlipItController<TCommand extends string = DefaultFlipCommand>
       return;
     }
 
+    const prevClutched = this.#clutched;
     this.#clutched = sample.active;
     this.#handedness = sample.handedness;
     this.#recognizer.setClutched(sample.active);
+    if (!prevClutched && sample.active) {
+      this.#emitRecalibrate('clutch', sample.timestamp);
+    }
     this.#emitStateChange();
   }
 
@@ -650,6 +658,10 @@ export class FlipItController<TCommand extends string = DefaultFlipCommand>
 
   #emitStateChange(): void {
     this.#dispatchGlobalEvent('flip-statechange', this.getState(), false);
+  }
+
+  #emitRecalibrate(reason: RecalibrateReason, timestamp: number): void {
+    this.#dispatchGlobalEvent('flip-recalibrate', { reason, timestamp }, false);
   }
 
   #emitError(error: FlipError): void {

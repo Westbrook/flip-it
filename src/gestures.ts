@@ -4,6 +4,7 @@ import type {
   FlipDirectionGestureType,
   FlipGestureEvent,
   GestureRecognizer,
+  GestureRecognizerHooks,
   GestureThresholds,
   MotionSample,
   OrientationSample,
@@ -24,6 +25,10 @@ interface ResolvedThresholds {
   readonly doubleTapWindowMs: number;
   readonly tiltDeadzoneDeg: number;
   readonly tiltMaxAngleDeg: number;
+  readonly autoRecalibrateDelayMs: number;
+  readonly autoRecalibrateVelocityDegPerSec: number;
+  readonly autoRecalibrateRadiusDeg: number;
+  readonly autoRecalibrateWhileClutched: boolean;
 }
 
 const DEFAULT_THRESHOLDS: ResolvedThresholds = {
@@ -39,6 +44,10 @@ const DEFAULT_THRESHOLDS: ResolvedThresholds = {
   doubleTapWindowMs: 380,
   tiltDeadzoneDeg: 6,
   tiltMaxAngleDeg: 28,
+  autoRecalibrateDelayMs: 1200,
+  autoRecalibrateVelocityDegPerSec: 18,
+  autoRecalibrateRadiusDeg: 4,
+  autoRecalibrateWhileClutched: false,
 };
 
 const RAD_TO_DEG = 180 / Math.PI;
@@ -48,6 +57,7 @@ const REBOUND_NEUTRAL_VEL_DEG_PER_SEC = 25;
 const REBOUND_NEUTRAL_HOLD_MS = 60;
 const BACK_TAP_REFRACTORY_MS = 70;
 const GRAVITY_HIGH_PASS_TAU_SEC = 0.2;
+const DEADZONE_CREEP_TAU_SEC = 3.0;
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -55,6 +65,11 @@ function clamp(value: number, min: number, max: number): number {
 
 function wrap180(deg: number): number {
   return ((((deg + 180) % 360) + 360) % 360) - 180;
+}
+
+function angleBetweenUnitVectorsDeg(a: Vector3, b: Vector3): number {
+  const dot = clamp(a.x * b.x + a.y * b.y + a.z * b.z, -1, 1);
+  return Math.acos(dot) * RAD_TO_DEG;
 }
 
 function isFiniteVector(v: Vector3 | null | undefined): v is Vector3 {
@@ -165,7 +180,10 @@ function computePitchDeg(g: Vector3): number {
   return Math.atan2(g.y, g.z) * RAD_TO_DEG;
 }
 
-export function createGestureRecognizer(options?: GestureThresholds): GestureRecognizer {
+export function createGestureRecognizer(
+  options?: GestureThresholds,
+  hooks?: GestureRecognizerHooks,
+): GestureRecognizer {
   const t: ResolvedThresholds = {
     flipVelocityDegPerSec:
       options?.flipVelocityDegPerSec ?? DEFAULT_THRESHOLDS.flipVelocityDegPerSec,
@@ -183,6 +201,15 @@ export function createGestureRecognizer(options?: GestureThresholds): GestureRec
     doubleTapWindowMs: options?.doubleTapWindowMs ?? DEFAULT_THRESHOLDS.doubleTapWindowMs,
     tiltDeadzoneDeg: options?.tiltDeadzoneDeg ?? DEFAULT_THRESHOLDS.tiltDeadzoneDeg,
     tiltMaxAngleDeg: options?.tiltMaxAngleDeg ?? DEFAULT_THRESHOLDS.tiltMaxAngleDeg,
+    autoRecalibrateDelayMs:
+      options?.autoRecalibrateDelayMs ?? DEFAULT_THRESHOLDS.autoRecalibrateDelayMs,
+    autoRecalibrateVelocityDegPerSec:
+      options?.autoRecalibrateVelocityDegPerSec ??
+      DEFAULT_THRESHOLDS.autoRecalibrateVelocityDegPerSec,
+    autoRecalibrateRadiusDeg:
+      options?.autoRecalibrateRadiusDeg ?? DEFAULT_THRESHOLDS.autoRecalibrateRadiusDeg,
+    autoRecalibrateWhileClutched:
+      options?.autoRecalibrateWhileClutched ?? DEFAULT_THRESHOLDS.autoRecalibrateWhileClutched,
   };
 
   const rollFilter = new OneEuroFilter(1.6, 0.06, 1.0);
@@ -202,11 +229,22 @@ export function createGestureRecognizer(options?: GestureThresholds): GestureRec
   let neutralSince: number | null = null;
   let neutralHoldSatisfied = false;
 
-  // Gravity state for degraded-gyro derivation & tilt
+  // Gravity state for degraded-gyro derivation, tilt & ongoing auto-recalibration
   let prevDegradedG: Vector3 | null = null;
   let lastUnitG: Vector3 | null = null;
   let baselineG: Vector3 | null = null;
   let wasTiltNonZero = false;
+  let stillAnchorG: Vector3 | null = null;
+  let stillSumG = { x: 0, y: 0, z: 0 };
+  let stillCount = 0;
+  let stillSince: number | null = null;
+
+  function resetStillness(): void {
+    stillAnchorG = null;
+    stillSumG = { x: 0, y: 0, z: 0 };
+    stillCount = 0;
+    stillSince = null;
+  }
 
   // Back-tap state
   let gravityZLowPass: number | null = null;
@@ -450,6 +488,7 @@ export function createGestureRecognizer(options?: GestureThresholds): GestureRec
     unitG: Vector3,
     dtSec: number,
     timestamp: number,
+    totalAngularRate: number,
     events: FlipGestureEvent[],
   ): void {
     lastUnitG = unitG;
@@ -457,7 +496,68 @@ export function createGestureRecognizer(options?: GestureThresholds): GestureRec
       baselineG = unitG;
       rollFilter.filter(0, dtSec);
       pitchFilter.filter(0, dtSec);
+      resetStillness();
       return;
+    }
+
+    const autoRecalActive =
+      t.autoRecalibrateDelayMs > 0 &&
+      (t.autoRecalibrateWhileClutched || !clutched) &&
+      capture === null;
+
+    if (!autoRecalActive) {
+      resetStillness();
+    } else {
+      const velOk = totalAngularRate < t.autoRecalibrateVelocityDegPerSec;
+      const coneOk =
+        stillAnchorG === null ||
+        angleBetweenUnitVectorsDeg(unitG, stillAnchorG) <= t.autoRecalibrateRadiusDeg;
+
+      if (!velOk) {
+        resetStillness();
+      } else if (!coneOk || stillAnchorG === null) {
+        stillAnchorG = unitG;
+        stillSumG = { x: unitG.x, y: unitG.y, z: unitG.z };
+        stillCount = 1;
+        stillSince = timestamp;
+      } else {
+        stillSumG.x += unitG.x;
+        stillSumG.y += unitG.y;
+        stillSumG.z += unitG.z;
+        stillCount += 1;
+
+        if (stillSince !== null && timestamp - stillSince >= t.autoRecalibrateDelayMs) {
+          const settledG = stillCount > 0 ? (normalizeVector(stillSumG) ?? unitG) : unitG;
+          const baselineOffsetDeg = angleBetweenUnitVectorsDeg(settledG, baselineG);
+          baselineG = settledG;
+          resetStillness();
+
+          const shouldNotify =
+            wasTiltNonZero || baselineOffsetDeg >= Math.max(2, t.tiltDeadzoneDeg * 0.5);
+          if (shouldNotify) {
+            rollFilter.reset();
+            pitchFilter.reset();
+            rollFilter.filter(0, dtSec);
+            pitchFilter.filter(0, dtSec);
+            hooks?.onAutoRecalibrate?.(timestamp);
+
+            if (wasTiltNonZero) {
+              events.push({
+                kind: 'continuous',
+                type: 'tilt',
+                tiltX: 0,
+                tiltY: 0,
+                deltaRollDeg: 0,
+                deltaPitchDeg: 0,
+                clutched,
+                timestamp,
+              });
+              wasTiltNonZero = false;
+            }
+            return;
+          }
+        }
+      }
     }
 
     const rawDeltaRoll = wrap180(computeRollDeg(unitG) - computeRollDeg(baselineG));
@@ -486,6 +586,17 @@ export function createGestureRecognizer(options?: GestureThresholds): GestureRec
         timestamp,
       };
       events.push(tiltEvent);
+    } else if (autoRecalActive && totalAngularRate < t.autoRecalibrateVelocityDegPerSec) {
+      // Tier 2: Silent deadzone creep tracking to follow gradual posture drift
+      const alpha = dtSec / (DEADZONE_CREEP_TAU_SEC + dtSec);
+      const blended = normalizeVector({
+        x: baselineG.x + alpha * (unitG.x - baselineG.x),
+        y: baselineG.y + alpha * (unitG.y - baselineG.y),
+        z: baselineG.z + alpha * (unitG.z - baselineG.z),
+      });
+      if (blended !== null) {
+        baselineG = blended;
+      }
     }
     wasTiltNonZero = isNonZero;
   }
@@ -565,7 +676,7 @@ export function createGestureRecognizer(options?: GestureThresholds): GestureRec
       processBackTap(sample, totalAngularRate, dtSec, events);
 
       if (unitG !== null) {
-        processTilt(unitG, filterDtSec, sample.timestamp, events);
+        processTilt(unitG, filterDtSec, sample.timestamp, totalAngularRate, events);
       }
 
       return events;
@@ -604,7 +715,7 @@ export function createGestureRecognizer(options?: GestureThresholds): GestureRec
       }
 
       const events: FlipGestureEvent[] = [];
-      processTilt(unitG, dtSec, sample.timestamp, events);
+      processTilt(unitG, dtSec, sample.timestamp, 0, events);
       return events;
     },
 
@@ -624,6 +735,7 @@ export function createGestureRecognizer(options?: GestureThresholds): GestureRec
       baselineG = lastUnitG;
       rollFilter.reset();
       pitchFilter.reset();
+      resetStillness();
     },
 
     reset(): void {
@@ -643,6 +755,7 @@ export function createGestureRecognizer(options?: GestureThresholds): GestureRec
       lastUnitG = null;
       baselineG = null;
       wasTiltNonZero = false;
+      resetStillness();
       gravityZLowPass = null;
       lastTapTime = null;
       previousTapTime = null;

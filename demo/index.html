@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>flip-it — Manual Test Page</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        font-family: system-ui, -apple-system, sans-serif;
+      }
+      body {
+        margin: 0;
+        padding: 16px;
+        line-height: 1.5;
+      }
+      .card {
+        border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+        border-radius: 12px;
+        padding: 16px;
+        margin-bottom: 12px;
+      }
+      button {
+        font: inherit;
+        padding: 10px 14px;
+        border-radius: 8px;
+        border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+        background: transparent;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>flip-it</h1>
+      <p id="status">Initializing manual test shell...</p>
+      <section class="card">
+        <h2>Capabilities</h2>
+        <pre id="capabilities">Loading...</pre>
+      </section>
+      <button id="enable-btn" type="button">Request Sensor Permission</button>
+    </main>
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>

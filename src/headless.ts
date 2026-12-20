@@ -1,0 +1,30 @@
+export { detectCapabilities, requestSensorPermission } from './capabilities.js';
+export { createGestureRecognizer } from './gestures.js';
+export { createBrowserSensorSource } from './sensors.js';
+export type {
+  BackTapGestureEvent,
+  BackTapGestureType,
+  BrowserSensorSourceOptions,
+  ClutchMode,
+  ClutchOptions,
+  ClutchSample,
+  DiscreteGestureEvent,
+  DiscreteGestureType,
+  FlipDirectionGestureEvent,
+  FlipDirectionGestureType,
+  FlipError,
+  FlipErrorCode,
+  FlipGestureEvent,
+  FlipResult,
+  GestureRecognizer,
+  GestureThresholds,
+  Handedness,
+  MotionSample,
+  OrientationSample,
+  RotationRate,
+  SensorCapabilities,
+  SensorSource,
+  SensorSourceHandlers,
+  TiltGestureEvent,
+  Vector3,
+} from './types.js';

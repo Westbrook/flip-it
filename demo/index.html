@@ -3,43 +3,482 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>flip-it — Manual Test Page</title>
+    <title>flip-it — One-Handed Mobile Web Testbench</title>
     <style>
       :root {
-        color-scheme: light dark;
-        font-family: system-ui, -apple-system, sans-serif;
+        --bg: #0f172a;
+        --surface: #1e293b;
+        --surface-2: #273549;
+        --text: #f1f5f9;
+        --muted: #94a3b8;
+        --border: #334155;
+        --accent: #38bdf8;
+        --accent-2: #a78bfa;
+        --ok: #34d399;
+        --warn: #fbbf24;
+        --err: #fb7185;
+        color-scheme: dark;
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
       }
+
+      * {
+        box-sizing: border-box;
+      }
+
       body {
         margin: 0;
-        padding: 16px;
-        line-height: 1.5;
+        padding: env(safe-area-inset-top, 12px) 12px calc(env(safe-area-inset-bottom, 16px) + 16px);
+        background: var(--bg);
+        color: var(--text);
+        line-height: 1.4;
+        -webkit-tap-highlight-color: transparent;
       }
-      .card {
-        border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
-        border-radius: 12px;
-        padding: 16px;
+
+      /* Active virtual focus ring set by flip-it */
+      [data-flip-active='true'] {
+        outline: 3px solid var(--accent);
+        outline-offset: 2px;
+        box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 28%, transparent);
+        position: relative;
+        z-index: 2;
+      }
+
+      header,
+      nav,
+      main,
+      aside,
+      footer,
+      section.panel {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        padding: 12px;
         margin-bottom: 12px;
       }
-      button {
+
+      header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+
+      .brand h1 {
+        font-size: 1.15rem;
+        margin: 0;
+        letter-spacing: -0.02em;
+      }
+
+      .brand p {
+        margin: 2px 0 0;
+        font-size: 0.78rem;
+        color: var(--muted);
+      }
+
+      .corner-actions {
+        display: flex;
+        gap: 6px;
+      }
+
+      button,
+      select {
         font: inherit;
-        padding: 10px 14px;
-        border-radius: 8px;
-        border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
-        background: transparent;
+        font-size: 0.85rem;
+        color: var(--text);
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 8px 11px;
         cursor: pointer;
+        min-height: 36px;
+      }
+
+      button.primary {
+        background: var(--accent);
+        color: #082f49;
+        border-color: transparent;
+        font-weight: 600;
+      }
+
+      button:active {
+        transform: scale(0.97);
+      }
+
+      .badges {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-top: 8px;
+      }
+
+      .badge {
+        font-size: 0.72rem;
+        padding: 3px 8px;
+        border-radius: 999px;
+        border: 1px solid var(--border);
+        background: var(--bg);
+        color: var(--muted);
+      }
+
+      .badge.ok {
+        color: var(--ok);
+        border-color: color-mix(in srgb, var(--ok) 40%, transparent);
+      }
+
+      .badge.warn {
+        color: var(--warn);
+        border-color: color-mix(in srgb, var(--warn) 40%, transparent);
+      }
+
+      .badge.err {
+        color: var(--err);
+        border-color: color-mix(in srgb, var(--err) 40%, transparent);
+      }
+
+      .controls-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+      }
+
+      .control-field {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        font-size: 0.75rem;
+        color: var(--muted);
+      }
+
+      .hud {
+        display: grid;
+        grid-template-columns: 112px 1fr;
+        gap: 12px;
+        align-items: center;
+      }
+
+      .crosshair {
+        width: 112px;
+        height: 112px;
+        border-radius: 50%;
+        border: 1px solid var(--border);
+        background:
+          linear-gradient(to right, transparent 49.5%, var(--border) 49.5%, var(--border) 50.5%, transparent 50.5%),
+          linear-gradient(to bottom, transparent 49.5%, var(--border) 49.5%, var(--border) 50.5%, transparent 50.5%),
+          var(--bg);
+        position: relative;
+      }
+
+      .crosshair-dot {
+        width: 16px;
+        height: 16px;
+        border-radius: 50%;
+        background: var(--accent);
+        box-shadow: 0 0 12px var(--accent);
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        transform: translate(-50%, -50%);
+        transition: transform 60ms linear;
+      }
+
+      .metrics {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+
+      .metric-row {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        font-size: 0.78rem;
+      }
+
+      .metric-row header-line {
+        display: flex;
+        justify-content: space-between;
+      }
+
+      .metric-head {
+        display: flex;
+        justify-content: space-between;
+        color: var(--muted);
+      }
+
+      .metric-head strong {
+        color: var(--text);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .bar {
+        height: 8px;
+        border-radius: 999px;
+        background: var(--bg);
+        overflow: hidden;
+      }
+
+      .bar > span {
+        display: block;
+        height: 100%;
+        width: 0%;
+        background: linear-gradient(90deg, var(--accent), var(--accent-2));
+        transition: width 120ms ease-out;
+      }
+
+      .nav-pills {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+
+      .cards {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+      }
+
+      .card-btn {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 4px;
+        text-align: left;
+        padding: 12px;
+        background: var(--bg);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+      }
+
+      .card-btn small {
+        color: var(--muted);
+        font-size: 0.72rem;
+      }
+
+      .sim-grid {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .section-title {
+        font-size: 0.8rem;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: var(--muted);
+        margin: 0 0 8px;
+      }
+
+      .event-log {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 0.72rem;
+        background: var(--bg);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 8px;
+        max-height: 200px;
+        overflow-y: auto;
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+
+      .log-entry {
+        padding: 4px 0;
+        border-bottom: 1px solid color-mix(in srgb, var(--border) 50%, transparent);
+      }
+
+      .log-entry:last-child {
+        border-bottom: 0;
+      }
+
+      dialog {
+        background: var(--surface);
+        color: var(--text);
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        padding: 18px;
+        max-width: min(360px, 90vw);
+      }
+
+      dialog::backdrop {
+        background: rgb(2 6 23 / 0.75);
+      }
+
+      [popover] {
+        background: var(--surface-2);
+        color: var(--text);
+        border: 1px solid var(--accent);
+        border-radius: 12px;
+        padding: 14px;
+        max-width: min(300px, 85vw);
+      }
+
+      .row {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        align-items: center;
       }
     </style>
   </head>
   <body>
-    <main>
-      <h1>flip-it</h1>
-      <p id="status">Initializing manual test shell...</p>
-      <section class="card">
-        <h2>Capabilities</h2>
-        <pre id="capabilities">Loading...</pre>
-      </section>
-      <button id="enable-btn" type="button">Request Sensor Permission</button>
+    <header>
+      <div class="brand">
+        <h1>flip-it</h1>
+        <p id="status-line">Idle — tap Enable Motion or use Desktop Sim</p>
+      </div>
+      <div class="corner-actions">
+        <button id="corner-back" type="button" aria-label="Top Back">← Back</button>
+        <button id="corner-menu" type="button" aria-label="Top Menu" popovertarget="demo-popover">Menu</button>
+      </div>
+    </header>
+
+    <section class="panel" aria-label="Controls and capabilities">
+      <div class="row">
+        <button id="enable-btn" class="primary" type="button">Enable Motion</button>
+        <button id="recalibrate-btn" type="button">Recalibrate</button>
+        <button id="stop-btn" type="button">Stop</button>
+        <button id="source-toggle-btn" type="button">Use Virtual Sim</button>
+      </div>
+      <div class="controls-grid" style="margin-top: 10px">
+        <label class="control-field">
+          Navigation Mode
+          <select id="mode-select">
+            <option value="cycle" selected>cycle (region + item)</option>
+            <option value="spatial">spatial (2D tilt-snap)</option>
+          </select>
+        </label>
+        <label class="control-field">
+          Clutch Mode
+          <select id="clutch-select">
+            <option value="optional" selected>optional (140ms hold)</option>
+            <option value="required">required (thumb down)</option>
+            <option value="disabled">disabled (always on)</option>
+          </select>
+        </label>
+      </div>
+      <div id="capability-badges" class="badges"></div>
+      <div class="badges" id="state-badges">
+        <span class="badge" id="badge-status">status: idle</span>
+        <span class="badge" id="badge-clutch">clutch: off</span>
+        <span class="badge" id="badge-hand">hand: unknown</span>
+        <span class="badge" id="badge-gyro">gyro: ok</span>
+        <span class="badge" id="badge-target">target: none</span>
+      </div>
+    </section>
+
+    <section class="panel" aria-label="Live telemetry HUD">
+      <h2 class="section-title">Live Telemetry &amp; Flip Scalars</h2>
+      <div class="hud">
+        <div class="crosshair" role="img" aria-label="Tilt crosshair">
+          <div id="tilt-dot" class="crosshair-dot"></div>
+        </div>
+        <div class="metrics">
+          <div class="metric-row">
+            <div class="metric-head"><span>Last gesture</span><strong id="m-gesture">—</strong></div>
+          </div>
+          <div class="metric-row">
+            <div class="metric-head"><span>Magnitude</span><strong id="m-mag">0%</strong></div>
+            <div class="bar"><span id="bar-mag"></span></div>
+          </div>
+          <div class="metric-row">
+            <div class="metric-head"><span>Angle</span><strong id="m-angle">0.0°</strong></div>
+            <div class="bar"><span id="bar-angle"></span></div>
+          </div>
+          <div class="metric-row">
+            <div class="metric-head"><span>Peak velocity</span><strong id="m-vel">0 deg/s</strong></div>
+            <div class="bar"><span id="bar-vel"></span></div>
+          </div>
+          <div class="metric-row">
+            <div class="metric-head"><span>Duration / Tilt</span><strong id="m-dur">0 ms · (0.00, 0.00)</strong></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <nav aria-label="Quick navigation pills">
+      <h2 class="section-title">Nav Region</h2>
+      <div class="nav-pills">
+        <button type="button">Home</button>
+        <button type="button">Feed</button>
+        <button type="button">Saved</button>
+        <button type="button" id="open-dialog-btn">Open Modal</button>
+      </div>
+    </nav>
+
+    <main aria-label="Interactive cards and Shadow DOM widget">
+      <h2 class="section-title">Main Region (Unreachable Targets)</h2>
+      <div class="cards">
+        <button class="card-btn" type="button" data-card="Inbox">
+          <strong>Inbox</strong>
+          <small>Tap / nod to activate</small>
+        </button>
+        <button class="card-btn" type="button" data-card="Compose">
+          <strong>Compose</strong>
+          <small>Simulated click counter</small>
+        </button>
+        <button class="card-btn" type="button" data-card="Settings">
+          <strong>Settings</strong>
+          <small>Spatial corner target</small>
+        </button>
+        <button class="card-btn" type="button" data-card="Archive">
+          <strong>Archive</strong>
+          <small>Region wrap target</small>
+        </button>
+      </div>
+
+      <div style="margin-top: 12px">
+        <h3 class="section-title">Shadow DOM Local Intercept (&lt;flip-slider&gt;)</h3>
+        <flip-slider id="shadow-slider" value="50"></flip-slider>
+      </div>
     </main>
+
+    <aside aria-label="Desktop synthetic gesture simulator">
+      <h2 class="section-title">Desktop Simulator (flip-it/testing)</h2>
+      <div class="sim-grid">
+        <button type="button" data-sim="flip-left" data-mag="0.25">Small Flip ←</button>
+        <button type="button" data-sim="flip-left" data-mag="0.9">Large Flip ←</button>
+        <button type="button" data-sim="flip-right" data-mag="0.25">Small Flip →</button>
+        <button type="button" data-sim="flip-right" data-mag="0.9">Large Flip →</button>
+        <button type="button" data-sim="flip-up" data-mag="0.6">Flip ↑</button>
+        <button type="button" data-sim="flip-down" data-mag="0.6">Flip ↓</button>
+        <button type="button" data-sim="back-tap" data-mag="0.5">Back Tap</button>
+        <button type="button" data-sim="double-back-tap" data-mag="0.7">Double Back Tap</button>
+      </div>
+      <div class="row" style="margin-top: 8px">
+        <button type="button" id="sim-clutch-btn">Sim Clutch: OFF</button>
+        <button type="button" id="sim-tilt-tl">Tilt Top-Left</button>
+        <button type="button" id="sim-tilt-br">Tilt Bottom-Right</button>
+        <button type="button" id="sim-tilt-zero">Tilt Neutral</button>
+      </div>
+    </aside>
+
+    <footer>
+      <div class="row" style="justify-content: space-between; margin-bottom: 6px">
+        <h2 class="section-title" style="margin: 0">Split Hybrid Event Log</h2>
+        <button type="button" id="clear-log-btn">Clear</button>
+      </div>
+      <div id="event-log" class="event-log" aria-live="polite"></div>
+    </footer>
+
+    <dialog id="demo-dialog" aria-modal="true" aria-label="Modal Top Layer">
+      <h2 style="margin-top: 0">Top-Layer Modal</h2>
+      <p style="color: var(--muted); font-size: 0.85rem">
+        While open, <code>flip-it</code> isolates focus scanning inside this dialog and dynamically maps
+        <code>flip-up</code> to <code>dismiss</code>.
+      </p>
+      <div class="row">
+        <button type="button" id="dialog-action-btn">Primary Action</button>
+        <button type="button" id="dialog-close-btn">Close Dialog</button>
+      </div>
+    </dialog>
+
+    <div id="demo-popover" popover>
+      <p style="margin: 0 0 8px; font-size: 0.85rem">
+        Popover top layer — try <strong>Flip ↑</strong> to dismiss.
+      </p>
+      <button type="button" popovertarget="demo-popover" popovertargetaction="hide">Dismiss</button>
+    </div>
+
     <script type="module" src="./main.js"></script>
   </body>
 </html>

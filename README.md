@@ -1,0 +1,152 @@
+# flip-it
+
+Zero-dependency TypeScript library for one-handed mobile web interaction using device motion sensors, thumb-clutching, and Split Hybrid DOM `CustomEvent`s — no voice input or second hand required.
+
+**Live Demo:** [https://westbrook.github.io/flip-it/](https://westbrook.github.io/flip-it/)
+
+## Install
+
+```bash
+npm install flip-it
+```
+
+## Entrypoints
+
+| Entrypoint         | Purpose                                                                                      |
+| ------------------ | -------------------------------------------------------------------------------------------- |
+| `flip-it`          | Full browser controller, DOM navigator, capability helpers, and gesture DSP                  |
+| `flip-it/headless` | Zero-DOM DSP gesture recognizer (`createGestureRecognizer`), sensor source, and capabilities |
+| `flip-it/testing`  | Deterministic `createVirtualSensorSource` for unit and integration tests                     |
+
+## Quick Start
+
+Check capabilities and request sensor permission inside an explicit user gesture (required on iOS Safari), then start the controller:
+
+```ts
+import { createFlipIt, detectCapabilities } from 'flip-it';
+
+const caps = detectCapabilities();
+
+const controller = createFlipIt({
+  clutch: { mode: 'optional' },
+  navigator: { mode: 'cycle', focusStrategy: 'attribute' },
+});
+
+enableButton.addEventListener('click', async () => {
+  if (!caps.isSecureContext) {
+    console.warn('Motion sensors require HTTPS.');
+    return;
+  }
+
+  const perm = await controller.requestPermission();
+  if (!perm.ok) {
+    console.error(perm.error.code, perm.error.message);
+    return;
+  }
+
+  const started = await controller.start();
+  if (!started.ok) {
+    console.error(started.error.code, started.error.message);
+  }
+});
+```
+
+## Split Hybrid Event Architecture
+
+`flip-it` splits events by scope so global telemetry stays centralized while interactive components can intercept commands locally across Shadow DOM boundaries:
+
+- **Global lifecycle & telemetry events** (dispatched on the controller and `options.eventTarget`, non-bubbling):
+  - `flip-gesture` (`CustomEvent<FlipGestureEvent>`)
+  - `flip-statechange` (`CustomEvent<FlipState>`)
+  - `flip-error` (`CustomEvent<FlipError>`)
+- **Bubbling, `composed` DOM interaction events** (dispatched from the active target/root with `bubbles: true`, `composed: true`):
+  - `flip-command` (`CustomEvent<FlipCommandDetail>`) — cancelable via `event.preventDefault()`
+  - `flip-activate` (`CustomEvent<FlipActivateDetail>`) — cancelable before synthetic activation
+  - `flip-targetchange` (`CustomEvent<FlipTargetChangeDetail>`)
+
+## Scalar Flip Data
+
+Discrete flip events expose physical stroke telemetry (`magnitude`, `angleDeg`, `peakVelocityDegPerSec`, `durationMs`), allowing consumers to distinguish gentle flicks from assertive ones:
+
+```ts
+controller.addEventListener('flip-gesture', (event) => {
+  const gesture = event.detail;
+  if (
+    gesture.kind !== 'discrete' ||
+    gesture.type === 'back-tap' ||
+    gesture.type === 'double-back-tap'
+  ) {
+    return;
+  }
+
+  const { type, magnitude, angleDeg, peakVelocityDegPerSec, durationMs } = gesture;
+
+  if (magnitude >= 0.75 || angleDeg >= 38) {
+    // Large, assertive flick -> jump an entire section or fast-scrub
+    console.log(`${type} (large): ${Math.round(peakVelocityDegPerSec)} deg/s in ${durationMs}ms`);
+  } else {
+    // Small, controlled flick -> single-step navigation
+    console.log(`${type} (small): mag=${magnitude.toFixed(2)}, angle=${angleDeg.toFixed(1)}deg`);
+  }
+});
+```
+
+## Shadow DOM Local Interception
+
+Because `flip-command` bubbles with `composed: true`, custom elements and Shadow DOM widgets can intercept commands before `flip-it`'s default DOM navigator acts on them:
+
+```ts
+class CarouselElement extends HTMLElement {
+  connectedCallback() {
+    this.shadowRoot?.addEventListener('flip-command', (event) => {
+      if (event.detail.command === 'next') {
+        event.preventDefault();
+        this.advanceSlide();
+      } else if (event.detail.command === 'prev') {
+        event.preventDefault();
+        this.previousSlide();
+      }
+    });
+  }
+}
+```
+
+## Headless DSP (`flip-it/headless`)
+
+Use the pure DSP recognizer without any DOM dependencies (Web Workers, Canvas/WebGL scenes, or custom runtimes):
+
+```ts
+import { createGestureRecognizer } from 'flip-it/headless';
+
+const recognizer = createGestureRecognizer({
+  flipVelocityDegPerSec: 110,
+  flipMinAngleDeg: 12,
+  backTapImpulseMps2: 5.5,
+});
+
+const events = recognizer.pushMotion({
+  acceleration: { x: 0, y: 0, z: 0 },
+  accelerationIncludingGravity: { x: 0, y: 9.8, z: 0 },
+  rotationRate: { alpha: 0, beta: 0, gamma: 210 },
+  intervalMs: 16,
+  timestamp: 1000,
+});
+```
+
+## Testing (`flip-it/testing`)
+
+Simulate realistic multi-frame W3C sensor bursts in Node or browser test runners with `createVirtualSensorSource`:
+
+```ts
+import { createFlipIt } from 'flip-it';
+import { createVirtualSensorSource } from 'flip-it/testing';
+
+const source = createVirtualSensorSource();
+const controller = createFlipIt({ source, navigator: { mode: 'headless' } });
+
+await controller.start();
+
+source.emitClutch({ active: true });
+source.simulateGesture('flip-right', { magnitude: 0.8 });
+source.simulateGesture('double-back-tap', { doubleTapDelayMs: 180 });
+```

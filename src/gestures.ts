@@ -1,18 +1,645 @@
-import type { GestureRecognizer, GestureThresholds } from './types.js';
+import type {
+  BackTapGestureEvent,
+  FlipDirectionGestureEvent,
+  FlipDirectionGestureType,
+  FlipGestureEvent,
+  GestureRecognizer,
+  GestureThresholds,
+  MotionSample,
+  OrientationSample,
+  TiltGestureEvent,
+  Vector3,
+} from './types.js';
 
-export function createGestureRecognizer(_options?: GestureThresholds): GestureRecognizer {
+interface ResolvedThresholds {
+  readonly flipVelocityDegPerSec: number;
+  readonly flipMaxVelocityDegPerSec: number;
+  readonly flipMinAngleDeg: number;
+  readonly flipMaxAngleDeg: number;
+  readonly peakCaptureWindowMs: number;
+  readonly flipCooldownMs: number;
+  readonly backTapImpulseMps2: number;
+  readonly backTapMaxImpulseMps2: number;
+  readonly backTapMaxRotationDegPerSec: number;
+  readonly doubleTapWindowMs: number;
+  readonly tiltDeadzoneDeg: number;
+  readonly tiltMaxAngleDeg: number;
+}
+
+const DEFAULT_THRESHOLDS: ResolvedThresholds = {
+  flipVelocityDegPerSec: 110,
+  flipMaxVelocityDegPerSec: 320,
+  flipMinAngleDeg: 12,
+  flipMaxAngleDeg: 50,
+  peakCaptureWindowMs: 90,
+  flipCooldownMs: 320,
+  backTapImpulseMps2: 5.5,
+  backTapMaxImpulseMps2: 15,
+  backTapMaxRotationDegPerSec: 45,
+  doubleTapWindowMs: 380,
+  tiltDeadzoneDeg: 6,
+  tiltMaxAngleDeg: 28,
+};
+
+const RAD_TO_DEG = 180 / Math.PI;
+const DEG_TO_RAD = Math.PI / 180;
+const PEAK_DECAY_RATIO = 0.65;
+const REBOUND_NEUTRAL_VEL_DEG_PER_SEC = 25;
+const REBOUND_NEUTRAL_HOLD_MS = 60;
+const BACK_TAP_REFRACTORY_MS = 70;
+const GRAVITY_HIGH_PASS_TAU_SEC = 0.2;
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
+function wrap180(deg: number): number {
+  return ((((deg + 180) % 360) + 360) % 360) - 180;
+}
+
+function isFiniteVector(v: Vector3 | null | undefined): v is Vector3 {
+  return v != null && Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.z);
+}
+
+function normalizeVector(v: Vector3): Vector3 | null {
+  const mag = Math.hypot(v.x, v.y, v.z);
+  if (!Number.isFinite(mag) || mag < 1e-3) {
+    return null;
+  }
+  return { x: v.x / mag, y: v.y / mag, z: v.z / mag };
+}
+
+function oppositeFlip(type: FlipDirectionGestureType): FlipDirectionGestureType {
+  switch (type) {
+    case 'flip-left':
+      return 'flip-right';
+    case 'flip-right':
+      return 'flip-left';
+    case 'flip-up':
+      return 'flip-down';
+    case 'flip-down':
+      return 'flip-up';
+  }
+}
+
+function smoothingFactor(dtSec: number, cutoffHz: number): number {
+  const r = 2 * Math.PI * cutoffHz * dtSec;
+  return r / (r + 1);
+}
+
+/**
+ * Scalar 1€ (One Euro) adaptive low-pass filter for lag-free tilt smoothing.
+ */
+class OneEuroFilter {
+  private readonly minCutoff: number;
+  private readonly beta: number;
+  private readonly dCutoff: number;
+  private initialized = false;
+  private xPrev = 0;
+  private dxPrev = 0;
+
+  constructor(minCutoff = 1.6, beta = 0.06, dCutoff = 1.0) {
+    this.minCutoff = minCutoff;
+    this.beta = beta;
+    this.dCutoff = dCutoff;
+  }
+
+  filter(value: number, dtSec: number): number {
+    if (!Number.isFinite(value)) {
+      return this.xPrev;
+    }
+    if (!this.initialized) {
+      this.initialized = true;
+      this.xPrev = value;
+      this.dxPrev = 0;
+      return value;
+    }
+
+    const safeDt = Math.max(dtSec, 1e-3);
+    const dx = (value - this.xPrev) / safeDt;
+    const alphaD = smoothingFactor(safeDt, this.dCutoff);
+    const dxHat = alphaD * dx + (1 - alphaD) * this.dxPrev;
+
+    const cutoff = this.minCutoff + this.beta * Math.abs(dxHat);
+    const alpha = smoothingFactor(safeDt, cutoff);
+    const xHat = alpha * value + (1 - alpha) * this.xPrev;
+
+    this.xPrev = xHat;
+    this.dxPrev = dxHat;
+    return xHat;
+  }
+
+  reset(): void {
+    this.initialized = false;
+    this.xPrev = 0;
+    this.dxPrev = 0;
+  }
+}
+
+interface FlipCaptureState {
+  readonly type: FlipDirectionGestureType;
+  readonly axis: 'roll' | 'pitch';
+  readonly sign: 1 | -1;
+  readonly startTimestamp: number;
+  readonly firstDtMs: number;
+  lastTimestamp: number;
+  peakVelocityDegPerSec: number;
+  angleDeg: number;
+}
+
+function applyTiltDeadzone(angleDeg: number, deadzoneDeg: number, maxAngleDeg: number): number {
+  const absAngle = Math.abs(angleDeg);
+  if (absAngle <= deadzoneDeg) {
+    return 0;
+  }
+  const span = Math.max(1e-6, maxAngleDeg - deadzoneDeg);
+  const normalized = clamp((absAngle - deadzoneDeg) / span, 0, 1);
+  return angleDeg < 0 ? -normalized : normalized;
+}
+
+function computeRollDeg(g: Vector3): number {
+  return Math.atan2(-g.x, Math.hypot(g.y, g.z)) * RAD_TO_DEG;
+}
+
+function computePitchDeg(g: Vector3): number {
+  return Math.atan2(g.y, g.z) * RAD_TO_DEG;
+}
+
+export function createGestureRecognizer(options?: GestureThresholds): GestureRecognizer {
+  const t: ResolvedThresholds = {
+    flipVelocityDegPerSec:
+      options?.flipVelocityDegPerSec ?? DEFAULT_THRESHOLDS.flipVelocityDegPerSec,
+    flipMaxVelocityDegPerSec:
+      options?.flipMaxVelocityDegPerSec ?? DEFAULT_THRESHOLDS.flipMaxVelocityDegPerSec,
+    flipMinAngleDeg: options?.flipMinAngleDeg ?? DEFAULT_THRESHOLDS.flipMinAngleDeg,
+    flipMaxAngleDeg: options?.flipMaxAngleDeg ?? DEFAULT_THRESHOLDS.flipMaxAngleDeg,
+    peakCaptureWindowMs: options?.peakCaptureWindowMs ?? DEFAULT_THRESHOLDS.peakCaptureWindowMs,
+    flipCooldownMs: options?.flipCooldownMs ?? DEFAULT_THRESHOLDS.flipCooldownMs,
+    backTapImpulseMps2: options?.backTapImpulseMps2 ?? DEFAULT_THRESHOLDS.backTapImpulseMps2,
+    backTapMaxImpulseMps2:
+      options?.backTapMaxImpulseMps2 ?? DEFAULT_THRESHOLDS.backTapMaxImpulseMps2,
+    backTapMaxRotationDegPerSec:
+      options?.backTapMaxRotationDegPerSec ?? DEFAULT_THRESHOLDS.backTapMaxRotationDegPerSec,
+    doubleTapWindowMs: options?.doubleTapWindowMs ?? DEFAULT_THRESHOLDS.doubleTapWindowMs,
+    tiltDeadzoneDeg: options?.tiltDeadzoneDeg ?? DEFAULT_THRESHOLDS.tiltDeadzoneDeg,
+    tiltMaxAngleDeg: options?.tiltMaxAngleDeg ?? DEFAULT_THRESHOLDS.tiltMaxAngleDeg,
+  };
+
+  const rollFilter = new OneEuroFilter(1.6, 0.06, 1.0);
+  const pitchFilter = new OneEuroFilter(1.6, 0.06, 1.0);
+
+  let clutched = false;
+  let degradedGyro = false;
+  let hasSeenAccelGravity = false;
+
+  let prevMotionTimestamp: number | null = null;
+  let prevOrientationTimestamp: number | null = null;
+
+  // Stroke capture & rebound-lock state
+  let capture: FlipCaptureState | null = null;
+  let lastFlipTime: number | null = null;
+  let lockedOppositeType: FlipDirectionGestureType | null = null;
+  let neutralSince: number | null = null;
+
+  // Gravity state for degraded-gyro derivation & tilt
+  let prevDegradedG: Vector3 | null = null;
+  let lastUnitG: Vector3 | null = null;
+  let baselineG: Vector3 | null = null;
+  let wasTiltNonZero = false;
+
+  // Back-tap state
+  let gravityZLowPass: number | null = null;
+  let lastTapTime: number | null = null;
+  let previousTapTime: number | null = null;
+
+  function finalizeCapture(
+    active: FlipCaptureState,
+    endTimestamp: number,
+  ): FlipDirectionGestureEvent | null {
+    capture = null;
+    if (active.angleDeg < t.flipMinAngleDeg) {
+      return null;
+    }
+
+    const velSpan = Math.max(1, t.flipMaxVelocityDegPerSec - t.flipVelocityDegPerSec);
+    const angleSpan = Math.max(1, t.flipMaxAngleDeg - t.flipMinAngleDeg);
+    const normVel = clamp((active.peakVelocityDegPerSec - t.flipVelocityDegPerSec) / velSpan, 0, 1);
+    const normAngle = clamp((active.angleDeg - t.flipMinAngleDeg) / angleSpan, 0, 1);
+    const magnitude = clamp(0.5 * normVel + 0.5 * normAngle, 0, 1);
+    const durationMs = Math.max(active.firstDtMs, endTimestamp - active.startTimestamp);
+
+    lastFlipTime = endTimestamp;
+    lockedOppositeType = oppositeFlip(active.type);
+    neutralSince = null;
+
+    return {
+      kind: 'discrete',
+      type: active.type,
+      magnitude,
+      peakVelocityDegPerSec: active.peakVelocityDegPerSec,
+      angleDeg: active.angleDeg,
+      durationMs,
+      clutched,
+      timestamp: endTimestamp,
+    };
+  }
+
+  function updateReboundLock(beta: number, gamma: number, timestamp: number): void {
+    if (lockedOppositeType === null) {
+      return;
+    }
+    const primaryMag = Math.hypot(beta, gamma);
+    if (primaryMag < REBOUND_NEUTRAL_VEL_DEG_PER_SEC) {
+      if (neutralSince === null) {
+        neutralSince = timestamp;
+      }
+    } else {
+      neutralSince = null;
+    }
+
+    const cooldownElapsed = lastFlipTime === null || timestamp - lastFlipTime >= t.flipCooldownMs;
+    const neutralElapsed =
+      neutralSince !== null && timestamp - neutralSince >= REBOUND_NEUTRAL_HOLD_MS;
+
+    if (cooldownElapsed && neutralElapsed) {
+      lockedOppositeType = null;
+      neutralSince = null;
+    }
+  }
+
+  function processRotation(
+    alpha: number,
+    beta: number,
+    gamma: number,
+    dtMs: number,
+    timestamp: number,
+    events: FlipGestureEvent[],
+  ): void {
+    if (!Number.isFinite(alpha) || !Number.isFinite(beta) || !Number.isFinite(gamma)) {
+      return;
+    }
+
+    // Finalize stale capture if sample gap exceeded peakCaptureWindowMs
+    if (capture !== null && timestamp - capture.lastTimestamp > t.peakCaptureWindowMs) {
+      const finalized = finalizeCapture(capture, capture.lastTimestamp);
+      if (finalized !== null) {
+        events.push(finalized);
+      }
+    }
+
+    updateReboundLock(beta, gamma, timestamp);
+
+    if (capture !== null) {
+      const primaryRate = capture.axis === 'roll' ? gamma : beta;
+      const signedRate = primaryRate * capture.sign;
+
+      // Condition 2: primary axis reverses sign
+      if (signedRate < 0) {
+        const finalized = finalizeCapture(capture, timestamp);
+        if (finalized !== null) {
+          events.push(finalized);
+        }
+        updateReboundLock(beta, gamma, timestamp);
+        return;
+      }
+
+      const absRate = Math.abs(primaryRate);
+      if (absRate > capture.peakVelocityDegPerSec) {
+        capture.peakVelocityDegPerSec = absRate;
+      }
+      capture.angleDeg += absRate * (dtMs / 1000);
+      capture.lastTimestamp = timestamp;
+
+      // Condition 1 (velocity drops below 65% of peak) or Condition 3 (window elapsed)
+      if (
+        absRate < PEAK_DECAY_RATIO * capture.peakVelocityDegPerSec ||
+        timestamp - capture.startTimestamp >= t.peakCaptureWindowMs
+      ) {
+        const finalized = finalizeCapture(capture, timestamp);
+        if (finalized !== null) {
+          events.push(finalized);
+        }
+        updateReboundLock(beta, gamma, timestamp);
+      }
+      return;
+    }
+
+    // Cooldown suppresses all new flips
+    if (lastFlipTime !== null && timestamp - lastFlipTime < t.flipCooldownMs) {
+      return;
+    }
+
+    const absGamma = Math.abs(gamma);
+    const absBeta = Math.abs(beta);
+    if (Math.max(absGamma, absBeta) < t.flipVelocityDegPerSec) {
+      return;
+    }
+
+    const useRoll = absGamma >= absBeta;
+    const axis: 'roll' | 'pitch' = useRoll ? 'roll' : 'pitch';
+    const rawRate = useRoll ? gamma : beta;
+    const sign: 1 | -1 = rawRate >= 0 ? 1 : -1;
+    const type: FlipDirectionGestureType = useRoll
+      ? sign > 0
+        ? 'flip-right'
+        : 'flip-left'
+      : sign > 0
+        ? 'flip-down'
+        : 'flip-up';
+
+    if (lockedOppositeType === type) {
+      return;
+    }
+
+    const absRate = Math.abs(rawRate);
+    capture = {
+      type,
+      axis,
+      sign,
+      startTimestamp: timestamp,
+      firstDtMs: dtMs,
+      lastTimestamp: timestamp,
+      peakVelocityDegPerSec: absRate,
+      angleDeg: absRate * (dtMs / 1000),
+    };
+  }
+
+  function processBackTap(
+    sample: MotionSample,
+    totalAngularRate: number,
+    dtSec: number,
+    events: FlipGestureEvent[],
+  ): void {
+    let zImpulse: number | null = null;
+    if (sample.acceleration !== null && Number.isFinite(sample.acceleration.z)) {
+      zImpulse = sample.acceleration.z;
+    } else if (
+      sample.accelerationIncludingGravity !== null &&
+      Number.isFinite(sample.accelerationIncludingGravity.z)
+    ) {
+      const gz = sample.accelerationIncludingGravity.z;
+      if (gravityZLowPass === null) {
+        gravityZLowPass = gz;
+        zImpulse = 0;
+      } else {
+        zImpulse = gz - gravityZLowPass;
+        const alpha = dtSec / (GRAVITY_HIGH_PASS_TAU_SEC + dtSec);
+        gravityZLowPass += alpha * (gz - gravityZLowPass);
+      }
+    }
+
+    if (zImpulse === null) {
+      return;
+    }
+
+    const peakZ = Math.abs(zImpulse);
+    if (peakZ < t.backTapImpulseMps2) {
+      return;
+    }
+
+    if (totalAngularRate >= t.backTapMaxRotationDegPerSec) {
+      return;
+    }
+
+    const timestamp = sample.timestamp;
+    if (lastTapTime !== null && timestamp - lastTapTime < BACK_TAP_REFRACTORY_MS) {
+      return;
+    }
+
+    const span = Math.max(1, t.backTapMaxImpulseMps2 - t.backTapImpulseMps2);
+    const magnitude = clamp((peakZ - t.backTapImpulseMps2) / span, 0, 1);
+
+    const singleEvent: BackTapGestureEvent = {
+      kind: 'discrete',
+      type: 'back-tap',
+      magnitude,
+      peakImpulseMps2: peakZ,
+      clutched,
+      timestamp,
+    };
+    events.push(singleEvent);
+
+    if (
+      previousTapTime !== null &&
+      timestamp - previousTapTime >= BACK_TAP_REFRACTORY_MS &&
+      timestamp - previousTapTime <= t.doubleTapWindowMs
+    ) {
+      const doubleEvent: BackTapGestureEvent = {
+        kind: 'discrete',
+        type: 'double-back-tap',
+        magnitude,
+        peakImpulseMps2: peakZ,
+        clutched,
+        timestamp,
+      };
+      events.push(doubleEvent);
+      previousTapTime = null;
+    } else {
+      previousTapTime = timestamp;
+    }
+
+    lastTapTime = timestamp;
+  }
+
+  function processTilt(
+    unitG: Vector3,
+    dtSec: number,
+    timestamp: number,
+    events: FlipGestureEvent[],
+  ): void {
+    lastUnitG = unitG;
+    if (baselineG === null) {
+      baselineG = unitG;
+      rollFilter.filter(0, dtSec);
+      pitchFilter.filter(0, dtSec);
+      return;
+    }
+
+    const rawDeltaRoll = wrap180(computeRollDeg(unitG) - computeRollDeg(baselineG));
+    const hasValidPitchPlane =
+      Math.hypot(unitG.y, unitG.z) > 1e-3 && Math.hypot(baselineG.y, baselineG.z) > 1e-3;
+    const rawDeltaPitch = hasValidPitchPlane
+      ? wrap180(computePitchDeg(unitG) - computePitchDeg(baselineG))
+      : 0;
+
+    const deltaRollDeg = rollFilter.filter(rawDeltaRoll, dtSec);
+    const deltaPitchDeg = pitchFilter.filter(rawDeltaPitch, dtSec);
+
+    const tiltX = applyTiltDeadzone(deltaRollDeg, t.tiltDeadzoneDeg, t.tiltMaxAngleDeg);
+    const tiltY = applyTiltDeadzone(deltaPitchDeg, t.tiltDeadzoneDeg, t.tiltMaxAngleDeg);
+
+    const isNonZero = tiltX !== 0 || tiltY !== 0;
+    if (isNonZero || wasTiltNonZero) {
+      const tiltEvent: TiltGestureEvent = {
+        kind: 'continuous',
+        type: 'tilt',
+        tiltX,
+        tiltY,
+        deltaRollDeg,
+        deltaPitchDeg,
+        clutched,
+        timestamp,
+      };
+      events.push(tiltEvent);
+    }
+    wasTiltNonZero = isNonZero;
+  }
+
   return {
-    pushMotion() {
-      return [];
+    pushMotion(sample: MotionSample): readonly FlipGestureEvent[] {
+      const events: FlipGestureEvent[] = [];
+
+      const elapsedMs =
+        prevMotionTimestamp !== null && sample.timestamp > prevMotionTimestamp
+          ? sample.timestamp - prevMotionTimestamp
+          : 0;
+      const dtMs = clamp(
+        sample.intervalMs > 0 ? sample.intervalMs : elapsedMs > 0 ? elapsedMs : 16,
+        1,
+        100,
+      );
+      const dtSec = dtMs / 1000;
+      const filterDtSec = clamp(elapsedMs > 0 ? elapsedMs : dtMs, 1, 1000) / 1000;
+      prevMotionTimestamp = sample.timestamp;
+
+      const unitG = isFiniteVector(sample.accelerationIncludingGravity)
+        ? normalizeVector(sample.accelerationIncludingGravity)
+        : null;
+
+      if (unitG !== null) {
+        hasSeenAccelGravity = true;
+      }
+
+      let alpha = 0;
+      let beta = 0;
+      let gamma = 0;
+      let hasRotation = false;
+
+      if (
+        sample.rotationRate !== null &&
+        Number.isFinite(sample.rotationRate.alpha) &&
+        Number.isFinite(sample.rotationRate.beta) &&
+        Number.isFinite(sample.rotationRate.gamma)
+      ) {
+        degradedGyro = false;
+        alpha = sample.rotationRate.alpha;
+        beta = sample.rotationRate.beta;
+        gamma = sample.rotationRate.gamma;
+        hasRotation = true;
+        prevDegradedG = unitG;
+      } else if (sample.rotationRate === null && unitG !== null) {
+        degradedGyro = true;
+        if (prevDegradedG !== null) {
+          // gCurr x gPrev points along positive W3C device rotation axis
+          const cx = unitG.y * prevDegradedG.z - unitG.z * prevDegradedG.y;
+          const cy = unitG.z * prevDegradedG.x - unitG.x * prevDegradedG.z;
+          const cz = unitG.x * prevDegradedG.y - unitG.y * prevDegradedG.x;
+          const crossMag = Math.hypot(cx, cy, cz);
+          const dot = clamp(
+            unitG.x * prevDegradedG.x + unitG.y * prevDegradedG.y + unitG.z * prevDegradedG.z,
+            -1,
+            1,
+          );
+          if (crossMag > 1e-6) {
+            const angleRad = Math.atan2(crossMag, dot);
+            const scaleDegPerSec = (angleRad * RAD_TO_DEG) / (crossMag * dtSec);
+            beta = cx * scaleDegPerSec;
+            gamma = cy * scaleDegPerSec;
+            alpha = cz * scaleDegPerSec;
+          }
+          hasRotation = true;
+        }
+        prevDegradedG = unitG;
+      }
+
+      if (hasRotation) {
+        processRotation(alpha, beta, gamma, dtMs, sample.timestamp, events);
+      }
+
+      const totalAngularRate = hasRotation ? Math.hypot(alpha, beta, gamma) : 0;
+      processBackTap(sample, totalAngularRate, dtSec, events);
+
+      if (unitG !== null) {
+        processTilt(unitG, filterDtSec, sample.timestamp, events);
+      }
+
+      return events;
     },
-    pushOrientation() {
-      return [];
+
+    pushOrientation(sample: OrientationSample): readonly FlipGestureEvent[] {
+      if (hasSeenAccelGravity) {
+        return [];
+      }
+      if (
+        sample.beta === null ||
+        sample.gamma === null ||
+        !Number.isFinite(sample.beta) ||
+        !Number.isFinite(sample.gamma)
+      ) {
+        return [];
+      }
+
+      const elapsedMs =
+        prevOrientationTimestamp !== null && sample.timestamp > prevOrientationTimestamp
+          ? sample.timestamp - prevOrientationTimestamp
+          : 16;
+      prevOrientationTimestamp = sample.timestamp;
+      const dtSec = clamp(elapsedMs, 1, 1000) / 1000;
+
+      const betaRad = sample.beta * DEG_TO_RAD;
+      const gammaRad = sample.gamma * DEG_TO_RAD;
+      const unitG = normalizeVector({
+        x: -Math.sin(gammaRad) * Math.cos(betaRad),
+        y: Math.sin(betaRad),
+        z: Math.cos(gammaRad) * Math.cos(betaRad),
+      });
+
+      if (unitG === null) {
+        return [];
+      }
+
+      const events: FlipGestureEvent[] = [];
+      processTilt(unitG, dtSec, sample.timestamp, events);
+      return events;
     },
-    setClutched() {},
-    isDegradedGyro() {
-      return false;
+
+    setClutched(active: boolean): void {
+      const activating = !clutched && active;
+      clutched = active;
+      if (activating) {
+        this.recalibrate();
+      }
     },
-    recalibrate() {},
-    reset() {},
+
+    isDegradedGyro(): boolean {
+      return degradedGyro;
+    },
+
+    recalibrate(): void {
+      baselineG = lastUnitG;
+      rollFilter.reset();
+      pitchFilter.reset();
+    },
+
+    reset(): void {
+      rollFilter.reset();
+      pitchFilter.reset();
+      clutched = false;
+      degradedGyro = false;
+      hasSeenAccelGravity = false;
+      prevMotionTimestamp = null;
+      prevOrientationTimestamp = null;
+      capture = null;
+      lastFlipTime = null;
+      lockedOppositeType = null;
+      neutralSince = null;
+      prevDegradedG = null;
+      lastUnitG = null;
+      baselineG = null;
+      wasTiltNonZero = false;
+      gravityZLowPass = null;
+      lastTapTime = null;
+      previousTapTime = null;
+    },
   };
 }

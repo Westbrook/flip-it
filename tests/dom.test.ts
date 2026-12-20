@@ -1,0 +1,527 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createDomNavigator, triggerHaptic } from '../src/dom.js';
+
+interface RectInput {
+  left: number;
+  top: number;
+  width?: number;
+  height?: number;
+}
+
+function byId<T extends HTMLElement = HTMLElement>(
+  id: string,
+  root: Document | ShadowRoot = document,
+): T {
+  const el = root.getElementById(id);
+  if (!el) {
+    throw new Error(`Expected element #${id} to exist`);
+  }
+  return el as T;
+}
+
+function setRect(el: Element, { left, top, width = 100, height = 40 }: RectInput): DOMRect {
+  const rect = {
+    left,
+    top,
+    width,
+    height,
+    right: left + width,
+    bottom: top + height,
+    x: left,
+    y: top,
+    toJSON() {
+      return this;
+    },
+  } as DOMRect;
+  vi.spyOn(el, 'getBoundingClientRect').mockReturnValue(rect);
+  return rect;
+}
+
+describe('triggerHaptic', () => {
+  const originalVibrate = navigator.vibrate;
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    Object.defineProperty(navigator, 'vibrate', {
+      configurable: true,
+      writable: true,
+      value: originalVibrate,
+    });
+  });
+
+  it('invokes navigator.vibrate with expected patterns', () => {
+    const vibrateMock = vi.fn().mockReturnValue(true);
+    Object.defineProperty(navigator, 'vibrate', {
+      configurable: true,
+      writable: true,
+      value: vibrateMock,
+    });
+
+    triggerHaptic('step');
+    triggerHaptic('activate');
+    triggerHaptic('error');
+
+    expect(vibrateMock).toHaveBeenNthCalledWith(1, 12);
+    expect(vibrateMock).toHaveBeenNthCalledWith(2, [18, 25, 22]);
+    expect(vibrateMock).toHaveBeenNthCalledWith(3, [40, 40, 40]);
+  });
+
+  it('does not throw when navigator is undefined, vibrate is missing, or vibrate throws', () => {
+    vi.stubGlobal('navigator', undefined);
+    expect(() => triggerHaptic('step')).not.toThrow();
+    vi.unstubAllGlobals();
+
+    Object.defineProperty(navigator, 'vibrate', {
+      configurable: true,
+      writable: true,
+      value: undefined,
+    });
+    expect(() => triggerHaptic('step')).not.toThrow();
+
+    Object.defineProperty(navigator, 'vibrate', {
+      configurable: true,
+      writable: true,
+      value: () => {
+        throw new Error('Blocked outside user activation');
+      },
+    });
+    expect(() => triggerHaptic('activate')).not.toThrow();
+  });
+});
+
+describe('createDomNavigator', () => {
+  beforeEach(() => {
+    document.body.innerHTML = '';
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1000 });
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 800 });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('filters out inert subtrees, disabled, aria-disabled, hidden, display:none, visibility:hidden, and offscreen rects', () => {
+    document.body.innerHTML = `
+      <main>
+        <button id="valid">Valid</button>
+        <button id="disabled-btn" disabled>Disabled</button>
+        <button id="aria-disabled-btn" aria-disabled="true">Aria Disabled</button>
+        <button id="hidden-btn" hidden>Hidden</button>
+        <button id="display-none-btn" style="display: none">Display None</button>
+        <button id="visibility-hidden-btn" style="visibility: hidden">Visibility Hidden</button>
+        <div inert>
+          <button id="inert-child">Inert Child</button>
+        </div>
+        <div aria-hidden="true">
+          <button id="aria-hidden-child">Aria Hidden Child</button>
+        </div>
+        <div style="display: none">
+          <button id="hidden-parent-child">Hidden Parent Child</button>
+        </div>
+        <button id="offscreen-btn">Offscreen</button>
+        <button id="zero-rect-btn">Zero Rect</button>
+      </main>
+    `;
+
+    for (const id of [
+      'valid',
+      'disabled-btn',
+      'aria-disabled-btn',
+      'hidden-btn',
+      'display-none-btn',
+      'visibility-hidden-btn',
+      'inert-child',
+      'aria-hidden-child',
+      'hidden-parent-child',
+    ]) {
+      setRect(byId(id), { left: 20, top: 20 });
+    }
+
+    setRect(byId('offscreen-btn'), { left: 20, top: 1200, width: 100, height: 40 });
+    setRect(byId('zero-rect-btn'), { left: 20, top: 20, width: 0, height: 0 });
+
+    const nav = createDomNavigator();
+    const targets = nav.refresh();
+
+    expect(targets.map((t) => t.element.id)).toEqual(['valid']);
+    nav.destroy();
+  });
+
+  it('includes elements with zero-size or unmocked rects when viewportOnly is false', () => {
+    document.body.innerHTML = `
+      <button id="a">A</button>
+      <button id="b" disabled>B</button>
+      <a id="c" href="/home">Home</a>
+    `;
+
+    const nav = createDomNavigator({ viewportOnly: false });
+    const targets = nav.refresh();
+    expect(targets.map((t) => t.element.id)).toEqual(['a', 'c']);
+    nav.destroy();
+  });
+
+  it('traverses open Shadow DOM and resolves regions across shadow boundaries', () => {
+    document.body.innerHTML = `<main id="main-region"><x-card></x-card></main>`;
+    const card = document.querySelector('x-card');
+    if (!card) {
+      throw new Error('Expected x-card to exist');
+    }
+    const shadow = card.attachShadow({ mode: 'open' });
+    shadow.innerHTML = `
+      <section data-flip-region="shadow-controls">
+        <button id="shadow-btn">Shadow Action</button>
+      </section>
+      <a id="shadow-link" href="#details">Details</a>
+    `;
+
+    const shadowBtn = byId('shadow-btn', shadow);
+    const shadowLink = byId('shadow-link', shadow);
+    setRect(shadowBtn, { left: 10, top: 10 });
+    setRect(shadowLink, { left: 10, top: 60 });
+
+    const nav = createDomNavigator();
+    const targets = nav.refresh();
+
+    expect(targets).toHaveLength(2);
+    expect(targets[0]?.element).toBe(shadowBtn);
+    expect(targets[0]?.regionId).toBe('shadow-controls');
+    expect(targets[1]?.element).toBe(shadowLink);
+    expect(targets[1]?.regionId).toBe('main-region');
+    nav.destroy();
+  });
+
+  it('groups targets by landmark regions and wraps step and stepRegion cleanly', () => {
+    document.body.innerHTML = `
+      <header>
+        <a id="h1" href="#1">Logo</a>
+        <a id="h2" href="#2">Login</a>
+      </header>
+      <main>
+        <button id="m1">First</button>
+        <button id="m2">Second</button>
+      </main>
+      <section data-flip-region="sidebar">
+        <button id="s1">Filter</button>
+      </section>
+      <footer>
+        <a id="f1" href="#3">Privacy</a>
+      </footer>
+      <button id="orphan">Orphan</button>
+    `;
+
+    setRect(byId('h1'), { left: 10, top: 10 });
+    setRect(byId('h2'), { left: 150, top: 10 });
+    setRect(byId('m1'), { left: 10, top: 100 });
+    setRect(byId('m2'), { left: 150, top: 100 });
+    setRect(byId('s1'), { left: 10, top: 200 });
+    setRect(byId('f1'), { left: 10, top: 300 });
+    setRect(byId('orphan'), { left: 10, top: 400 });
+
+    const nav = createDomNavigator();
+    const targets = nav.refresh();
+
+    expect(targets.map((t) => t.regionId)).toEqual([
+      'header-0',
+      'header-0',
+      'main-1',
+      'main-1',
+      'sidebar',
+      'footer-2',
+      '__root__',
+    ]);
+
+    // Step backward from null wraps to last item
+    expect(nav.step(-1)?.element.id).toBe('orphan');
+    expect(byId('orphan').getAttribute('data-flip-active')).toBe('true');
+
+    // Step forward wraps back to first item and clears previous attribute
+    expect(nav.step(1)?.element.id).toBe('h1');
+    expect(byId('orphan').hasAttribute('data-flip-active')).toBe(false);
+    expect(byId('h1').getAttribute('data-flip-active')).toBe('true');
+
+    // Step region forward jumps across regions and wraps
+    expect(nav.stepRegion(1)?.element.id).toBe('m1');
+    expect(nav.stepRegion(1)?.element.id).toBe('s1');
+    expect(nav.stepRegion(1)?.element.id).toBe('f1');
+    expect(nav.stepRegion(1)?.element.id).toBe('orphan');
+    expect(nav.stepRegion(1)?.element.id).toBe('h1');
+
+    // Step region backward wraps to last region's first target
+    expect(nav.stepRegion(-1)?.element.id).toBe('orphan');
+    expect(nav.stepRegion(-1)?.element.id).toBe('f1');
+
+    nav.destroy();
+  });
+
+  it('sorts targets visually with 8px row tolerance and resolves accessible labels', () => {
+    document.body.innerHTML = `
+      <span id="ext-label">External Label</span>
+      <button id="right-first">Right</button>
+      <button id="left-second" aria-label="Custom Aria">Ignored Text</button>
+      <button id="labelled" aria-labelledby="ext-label">Ignored</button>
+      <button id="titled" title="Title Label"></button>
+      <input id="input-val" type="submit" value="Submit Form" />
+      <input id="fallback-tag" type="text" />
+    `;
+
+    setRect(byId('right-first'), { left: 300, top: 20 });
+    setRect(byId('left-second'), { left: 40, top: 25 }); // within 8px tolerance
+    setRect(byId('labelled'), { left: 10, top: 100 });
+    setRect(byId('titled'), { left: 10, top: 160 });
+    setRect(byId('input-val'), { left: 10, top: 220 });
+    setRect(byId('fallback-tag'), { left: 10, top: 280 });
+
+    const nav = createDomNavigator();
+    const targets = nav.refresh();
+
+    expect(targets.map((t) => t.element.id)).toEqual([
+      'left-second',
+      'right-first',
+      'labelled',
+      'titled',
+      'input-val',
+      'fallback-tag',
+    ]);
+    expect(targets.map((t) => t.label)).toEqual([
+      'Custom Aria',
+      'Right',
+      'External Label',
+      'Title Label',
+      'Submit Form',
+      'input',
+    ]);
+
+    nav.destroy();
+  });
+
+  it('isolates top-layer containers (<dialog open>, [aria-modal="true"], :popover-open) and dismisses topmost layer', () => {
+    document.body.innerHTML = `
+      <button id="bg-btn">Background</button>
+      <dialog id="closed-dialog">
+        <button id="closed-dialog-btn">Closed</button>
+      </dialog>
+      <div id="modal-1" aria-modal="true">
+        <button id="modal-1-btn">Modal 1</button>
+      </div>
+      <dialog id="open-dialog" open>
+        <button id="dialog-btn">Dialog OK</button>
+      </dialog>
+    `;
+
+    for (const id of ['bg-btn', 'closed-dialog-btn', 'modal-1-btn', 'dialog-btn']) {
+      setRect(byId(id), { left: 50, top: 50 });
+    }
+
+    const nav = createDomNavigator();
+    expect(nav.hasDismissibleLayer()).toBe(true);
+    // Topmost is the last open top-layer container in document order (#open-dialog)
+    expect(nav.refresh().map((t) => t.element.id)).toEqual(['dialog-btn']);
+
+    // Dismiss <dialog open>
+    const dialog = byId<HTMLDialogElement>('open-dialog');
+    const closeSpy = vi.fn(() => dialog.removeAttribute('open'));
+    dialog.close = closeSpy;
+
+    expect(nav.dismissCurrent()).toBe(true);
+    expect(closeSpy).toHaveBeenCalledTimes(1);
+    expect(nav.hasDismissibleLayer()).toBe(true);
+    // Now #modal-1 is the topmost layer
+    expect(nav.refresh().map((t) => t.element.id)).toEqual(['modal-1-btn']);
+
+    // Dismiss [aria-modal="true"] dispatches Escape keydown
+    const modal1 = byId('modal-1');
+    const dispatchedKeys: KeyboardEvent[] = [];
+    modal1.addEventListener('keydown', (event: Event) => {
+      const keyEvent = event as KeyboardEvent;
+      dispatchedKeys.push(keyEvent);
+      if (keyEvent.key === 'Escape') {
+        modal1.removeAttribute('aria-modal');
+        modal1.setAttribute('hidden', '');
+      }
+    });
+
+    expect(nav.dismissCurrent()).toBe(true);
+    expect(dispatchedKeys).toHaveLength(1);
+    expect(dispatchedKeys[0]?.key).toBe('Escape');
+    expect(dispatchedKeys[0]?.bubbles).toBe(true);
+    expect(dispatchedKeys[0]?.composed).toBe(true);
+    expect(dispatchedKeys[0]?.cancelable).toBe(true);
+
+    expect(nav.hasDismissibleLayer()).toBe(false);
+    expect(nav.refresh().map((t) => t.element.id)).toEqual(['bg-btn']);
+    expect(nav.dismissCurrent()).toBe(false);
+
+    // Fallback when dialog.close is unavailable
+    dialog.setAttribute('open', '');
+    Object.defineProperty(dialog, 'close', { configurable: true, value: undefined });
+    expect(nav.dismissCurrent()).toBe(true);
+    expect(dialog.hasAttribute('open')).toBe(false);
+
+    // Popover top-layer support with safe :popover-open handling
+    const popover = document.createElement('div');
+    popover.id = 'pop';
+    popover.innerHTML = `<button id="pop-btn">Pop Action</button>`;
+    document.body.appendChild(popover);
+    setRect(byId('pop-btn'), { left: 50, top: 50 });
+
+    let popoverOpen = true;
+    const origMatches = popover.matches.bind(popover);
+    vi.spyOn(popover, 'matches').mockImplementation((selector: string) => {
+      if (selector === ':popover-open') {
+        return popoverOpen;
+      }
+      return origMatches(selector);
+    });
+    const hidePopover = vi.fn(() => {
+      popoverOpen = false;
+    });
+    (popover as HTMLElement & { hidePopover: () => void }).hidePopover = hidePopover;
+
+    expect(nav.hasDismissibleLayer()).toBe(true);
+    expect(nav.refresh().map((t) => t.element.id)).toEqual(['pop-btn']);
+    expect(nav.dismissCurrent()).toBe(true);
+    expect(hidePopover).toHaveBeenCalledTimes(1);
+    expect(nav.hasDismissibleLayer()).toBe(false);
+
+    nav.destroy();
+  });
+
+  it('snaps to closest target center in 2D spatial mode via snapToTilt', () => {
+    document.body.innerHTML = `
+      <button id="top-left">TL</button>
+      <button id="top-right">TR</button>
+      <button id="bottom-left">BL</button>
+      <button id="bottom-right">BR</button>
+    `;
+
+    setRect(byId('top-left'), { left: 20, top: 20, width: 80, height: 40 });
+    setRect(byId('top-right'), { left: 900, top: 20, width: 80, height: 40 });
+    setRect(byId('bottom-left'), { left: 20, top: 720, width: 80, height: 40 });
+    setRect(byId('bottom-right'), { left: 900, top: 720, width: 80, height: 40 });
+
+    const nav = createDomNavigator({ mode: 'spatial' });
+
+    const tl = nav.snapToTilt(-0.8, -0.8);
+    expect(tl?.element.id).toBe('top-left');
+    expect(tl?.element.getAttribute('data-flip-active')).toBe('true');
+
+    const br = nav.snapToTilt(0.8, 0.8);
+    expect(br?.element.id).toBe('bottom-right');
+    expect(byId('top-left').hasAttribute('data-flip-active')).toBe(false);
+    expect(br?.element.getAttribute('data-flip-active')).toBe('true');
+
+    nav.destroy();
+  });
+
+  it('calls focus({ preventScroll: true }) when focusStrategy is native-focus', () => {
+    document.body.innerHTML = `<button id="focus-btn">Focus Me</button>`;
+    const btn = byId('focus-btn');
+    setRect(btn, { left: 10, top: 10 });
+    const focusSpy = vi.spyOn(btn, 'focus');
+
+    const nav = createDomNavigator({ focusStrategy: 'native-focus' });
+    nav.step(1);
+
+    expect(focusSpy).toHaveBeenCalledWith({ preventScroll: true });
+    nav.destroy();
+  });
+
+  it('calls click() on activateCurrent and removes data-flip-active on destroy', () => {
+    document.body.innerHTML = `<button id="act-btn">Activate</button>`;
+    const btn = byId('act-btn');
+    setRect(btn, { left: 10, top: 10 });
+    const clickSpy = vi.spyOn(btn, 'click');
+
+    const nav = createDomNavigator();
+    expect(nav.activateCurrent()).toBeNull();
+
+    const current = nav.step(1);
+    expect(current?.element).toBe(btn);
+    expect(btn.getAttribute('data-flip-active')).toBe('true');
+
+    const activated = nav.activateCurrent();
+    expect(activated?.element).toBe(btn);
+    expect(clickSpy).toHaveBeenCalledTimes(1);
+
+    nav.destroy();
+    expect(btn.hasAttribute('data-flip-active')).toBe(false);
+    expect(nav.getCurrent()).toBeNull();
+  });
+
+  it('preserves active target across refresh when still valid and clears it when removed', () => {
+    document.body.innerHTML = `
+      <button id="first">First</button>
+      <button id="second">Second</button>
+    `;
+    const first = byId<HTMLButtonElement>('first');
+    const second = byId<HTMLButtonElement>('second');
+    setRect(first, { left: 10, top: 10 });
+    setRect(second, { left: 10, top: 60 });
+
+    const nav = createDomNavigator();
+    nav.step(1);
+    expect(nav.getCurrent()?.element).toBe(first);
+
+    nav.refresh();
+    expect(nav.getCurrent()?.element).toBe(first);
+    expect(first.getAttribute('data-flip-active')).toBe('true');
+
+    first.disabled = true;
+    nav.refresh();
+    expect(nav.getCurrent()).toBeNull();
+    expect(first.hasAttribute('data-flip-active')).toBe(false);
+
+    nav.destroy();
+  });
+
+  it('scrolls window by scrollStepPx or explicit px with smooth fallback', () => {
+    const scrollBySpy = vi.spyOn(window, 'scrollBy').mockImplementation(() => {});
+
+    const nav = createDomNavigator({ scrollStepPx: 300 });
+    nav.scroll('down');
+    expect(scrollBySpy).toHaveBeenLastCalledWith({ top: 300, behavior: 'smooth' });
+
+    nav.scroll('up', 120);
+    expect(scrollBySpy).toHaveBeenLastCalledWith({ top: -120, behavior: 'smooth' });
+
+    scrollBySpy.mockImplementation((arg1: unknown) => {
+      if (typeof arg1 === 'object') {
+        throw new TypeError('Options object not supported');
+      }
+    });
+    nav.scroll('down', 50);
+    expect(scrollBySpy).toHaveBeenLastCalledWith(0, 50);
+
+    nav.destroy();
+  });
+
+  it('respects custom root option and degrades safely in SSR when document is undefined', () => {
+    document.body.innerHTML = `
+      <button id="outside">Outside</button>
+      <div id="scoped-root">
+        <button id="inside">Inside</button>
+      </div>
+    `;
+    setRect(byId('outside'), { left: 10, top: 10 });
+    setRect(byId('inside'), { left: 10, top: 60 });
+
+    const scopedRoot = byId('scoped-root');
+    const scopedNav = createDomNavigator({ root: scopedRoot });
+    expect(scopedNav.getRoot()).toBe(scopedRoot);
+    expect(scopedNav.refresh().map((t) => t.element.id)).toEqual(['inside']);
+    scopedNav.destroy();
+
+    vi.stubGlobal('document', undefined);
+    const ssrNav = createDomNavigator();
+    expect(ssrNav.getRoot()).toBeNull();
+    expect(ssrNav.refresh()).toEqual([]);
+    expect(ssrNav.step(1)).toBeNull();
+    expect(ssrNav.stepRegion(1)).toBeNull();
+    expect(ssrNav.snapToTilt(0, 0)).toBeNull();
+    expect(ssrNav.hasDismissibleLayer()).toBe(false);
+    expect(ssrNav.dismissCurrent()).toBe(false);
+    expect(() => ssrNav.scroll('down')).not.toThrow();
+    expect(() => ssrNav.destroy()).not.toThrow();
+  });
+});

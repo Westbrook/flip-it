@@ -308,7 +308,9 @@ export function createBrowserSensorSource(options?: BrowserSensorSourceOptions):
           const angle = getScreenAngle(winLike);
           const intervalMs =
             typeof e.interval === 'number' && Number.isFinite(e.interval) && e.interval > 0
-              ? e.interval
+              ? e.interval < 1
+                ? e.interval * 1000
+                : e.interval
               : DEFAULT_INTERVAL_MS;
           handlers.onMotion({
             acceleration: remapVector3(e.acceleration, angle),

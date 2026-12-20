@@ -223,6 +223,24 @@ describe('createBrowserSensorSource', () => {
       expect(typeof motions[0]?.timestamp).toBe('number');
     });
 
+    it('converts sub-millisecond DeviceMotionEvent.interval values from seconds to ms', () => {
+      const win = createTestWindow();
+      const source = createBrowserSensorSource({ win });
+      const { handlers, motions } = createHandlers();
+
+      expect(source.start(handlers)).toEqual({ ok: true, value: undefined });
+
+      dispatchDeviceMotion(win, {
+        acceleration: { x: 0, y: 0, z: 0 },
+        accelerationIncludingGravity: { x: 0, y: 9.8, z: 0 },
+        rotationRate: { alpha: 0, beta: 100, gamma: 0 },
+        interval: 0.016,
+      });
+
+      expect(motions).toHaveLength(1);
+      expect(motions[0]?.intervalMs).toBeCloseTo(16, 4);
+    });
+
     it('remaps acceleration and rotationRate across screen angles 0, 90, 180, 270, and -90', () => {
       const screen = { orientation: { angle: 0 } };
       const win = createTestWindow({

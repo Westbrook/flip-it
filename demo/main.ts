@@ -5,6 +5,8 @@ import {
   type DiscreteGestureType,
   detectCapabilities,
   type FlipController,
+  type FlipDirectionGestureEvent,
+  type FlipDirectionGestureType,
   type MotionSample,
   type NavigationMode,
   type SensorSource,
@@ -151,6 +153,7 @@ interface TuningState {
   pauseOnHidden: boolean;
   dispatchDomEvents: boolean;
   preferGenericSensors: boolean;
+  drawerMagnitudeThreshold: number;
 }
 
 const DEFAULT_TUNING: TuningState = {
@@ -180,6 +183,7 @@ const DEFAULT_TUNING: TuningState = {
   pauseOnHidden: true,
   dispatchDomEvents: true,
   preferGenericSensors: false,
+  drawerMagnitudeThreshold: 0.65,
 };
 
 const SLIDER_META: Array<{ key: keyof TuningState; format: (v: number) => string }> = [
@@ -204,6 +208,7 @@ const SLIDER_META: Array<{ key: keyof TuningState; format: (v: number) => string
   { key: 'holdDelayMs', format: (v) => `${v} ms` },
   { key: 'scrollStepPx', format: (v) => `${v} px` },
   { key: 'watchdogTimeoutMs', format: (v) => (v === 0 ? 'off' : `${v} ms`) },
+  { key: 'drawerMagnitudeThreshold', format: (v) => `${Math.round(v * 100)}%` },
 ];
 
 const statusLine = document.getElementById('status-line');
@@ -223,6 +228,7 @@ const mVel = document.getElementById('m-vel');
 const mDur = document.getElementById('m-dur');
 const mRawRot = document.getElementById('m-raw-rot');
 const mRawGrav = document.getElementById('m-raw-grav');
+const mRawDt = document.getElementById('m-raw-dt');
 const barMag = document.getElementById('bar-mag');
 const barAngle = document.getElementById('bar-angle');
 const barVel = document.getElementById('bar-vel');
@@ -253,6 +259,83 @@ const dialogCloseBtn = document.getElementById('dialog-close-btn');
 const dialogActionBtn = document.getElementById('dialog-action-btn');
 const dialogLiveStatus = document.getElementById('dialog-live-status');
 const popoverLiveStatus = document.getElementById('popover-live-status');
+
+type PopoverEl = HTMLElement & {
+  matches: (sel: string) => boolean;
+  showPopover?: () => void;
+  hidePopover?: () => void;
+};
+
+interface EdgeDrawerEntry {
+  readonly id: string;
+  readonly label: string;
+  readonly el: PopoverEl | null;
+  readonly metaEl: HTMLElement | null;
+}
+
+const edgeDrawers: Record<FlipDirectionGestureType, EdgeDrawerEntry> = {
+  'flip-left': {
+    id: 'drawer-left',
+    label: 'Left Drawer',
+    el: document.getElementById('drawer-left') as PopoverEl | null,
+    metaEl: document.getElementById('drawer-left-meta'),
+  },
+  'flip-right': {
+    id: 'drawer-right',
+    label: 'Right Drawer',
+    el: document.getElementById('drawer-right') as PopoverEl | null,
+    metaEl: document.getElementById('drawer-right-meta'),
+  },
+  'flip-up': {
+    id: 'drawer-up',
+    label: 'Top Drawer',
+    el: document.getElementById('drawer-up') as PopoverEl | null,
+    metaEl: document.getElementById('drawer-up-meta'),
+  },
+  'flip-down': {
+    id: 'drawer-down',
+    label: 'Bottom Drawer',
+    el: document.getElementById('drawer-down') as PopoverEl | null,
+    metaEl: document.getElementById('drawer-down-meta'),
+  },
+};
+
+function isFlipDirectionGesture(
+  gesture: { readonly kind: string; readonly type: string } | null | undefined,
+): gesture is FlipDirectionGestureEvent {
+  return (
+    gesture?.kind === 'discrete' &&
+    (gesture.type === 'flip-left' ||
+      gesture.type === 'flip-right' ||
+      gesture.type === 'flip-up' ||
+      gesture.type === 'flip-down')
+  );
+}
+
+function isPopoverElOpen(el: PopoverEl | null): boolean {
+  if (!el) return false;
+  try {
+    return el.matches(':popover-open');
+  } catch {
+    return false;
+  }
+}
+
+function openEdgeDrawer(
+  direction: FlipDirectionGestureType,
+  gesture: FlipDirectionGestureEvent,
+): void {
+  const entry = edgeDrawers[direction];
+  if (!entry.el) return;
+  if (entry.metaEl) {
+    entry.metaEl.textContent = `mag=${Math.round(gesture.magnitude * 100)}% · peak=${Math.round(gesture.peakVelocityDegPerSec)}°/s · angle=${gesture.angleDeg.toFixed(1)}° · ${Math.round(gesture.durationMs)} ms`;
+  }
+  try {
+    entry.el.showPopover?.();
+  } catch {
+    // Ignore if already open or unsupported
+  }
+}
 
 function setOverlayLiveStatus(text: string): void {
   if (demoDialog?.hasAttribute('open') && dialogLiveStatus) {
@@ -294,17 +377,15 @@ let recalFlashTimer: ReturnType<typeof setTimeout> | null = null;
 let rebuildTimer: ReturnType<typeof setTimeout> | null = null;
 
 function isPopoverCurrentlyOpen(): boolean {
-  if (!demoPopover) return false;
-  try {
-    return demoPopover.matches(':popover-open');
-  } catch {
-    return false;
-  }
+  return isPopoverElOpen(demoPopover);
 }
 
 function getActiveOverlayDescription(): string | null {
   if (demoDialog?.hasAttribute('open')) return '<dialog #demo-dialog>';
   if (isPopoverCurrentlyOpen()) return '<div #demo-popover>';
+  for (const entry of Object.values(edgeDrawers)) {
+    if (isPopoverElOpen(entry.el)) return `<div #${entry.id}>`;
+  }
   return null;
 }
 
@@ -559,6 +640,9 @@ function flushRawTelemetry(): void {
     mRawGrav.textContent = g
       ? `${g.x.toFixed(2)} / ${g.y.toFixed(2)} / ${g.z.toFixed(2)} m/s²`
       : '—';
+  }
+  if (mRawDt) {
+    mRawDt.textContent = `${sample.intervalMs.toFixed(1)} ms`;
   }
 }
 
@@ -1149,6 +1233,54 @@ demoPopover?.addEventListener('toggle', (event) => {
     controller?.refreshTargets();
   }
   renderState();
+});
+
+for (const entry of Object.values(edgeDrawers)) {
+  entry.el?.addEventListener('toggle', (event) => {
+    const toggleEv = event as Event & { newState?: string };
+    const isOpen = toggleEv.newState === 'open' || isPopoverElOpen(entry.el);
+    if (isOpen) {
+      raisePinnedDock();
+      controller?.refreshTargets();
+      controller?.dispatch('next');
+    } else {
+      controller?.refreshTargets();
+    }
+    renderState();
+  });
+}
+
+document.body.addEventListener('flip-command', (event) => {
+  if (event.defaultPrevented || getActiveOverlayDescription() !== null) {
+    return;
+  }
+  const gesture = event.detail.sourceGesture;
+  if (!isFlipDirectionGesture(gesture)) {
+    return;
+  }
+  if (gesture.magnitude < tuning.drawerMagnitudeThreshold) {
+    return;
+  }
+  event.preventDefault();
+  const entry = edgeDrawers[gesture.type];
+  openEdgeDrawer(gesture.type, gesture);
+  pushLog({
+    kind: 'info',
+    type: 'edge-drawer',
+    summary: `${entry.label} (${Math.round(gesture.magnitude * 100)}%)`,
+    expectedShort: `→ Opened ${entry.id}, canceled ${event.detail.command} ✓`,
+    expectedDetail: `Expected: Large ${gesture.type} (mag ${Math.round(gesture.magnitude * 100)}% ≥ ${Math.round(tuning.drawerMagnitudeThreshold * 100)}%) called preventDefault() to cancel "${event.detail.command}" and opened #${entry.id}.`,
+    outcomeStatus: 'ok',
+    raw: {
+      drawer: entry.id,
+      canceledCommand: event.detail.command,
+      threshold: tuning.drawerMagnitudeThreshold,
+      magnitude: gesture.magnitude,
+      peakVelocityDegPerSec: gesture.peakVelocityDegPerSec,
+      angleDeg: gesture.angleDeg,
+      durationMs: gesture.durationMs,
+    },
+  });
 });
 
 dialogCloseBtn?.addEventListener('click', () => {

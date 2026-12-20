@@ -155,13 +155,13 @@ describe('createVirtualSensorSource', () => {
   describe('simulateGesture for flip directions', () => {
     const cases: ReadonlyArray<{
       gesture: FlipDirectionGestureType;
-      axis: 'beta' | 'gamma';
+      axis: 'alpha' | 'beta';
       sign: 1 | -1;
     }> = [
-      { gesture: 'flip-left', axis: 'gamma', sign: -1 },
-      { gesture: 'flip-right', axis: 'gamma', sign: 1 },
-      { gesture: 'flip-up', axis: 'beta', sign: -1 },
-      { gesture: 'flip-down', axis: 'beta', sign: 1 },
+      { gesture: 'flip-left', axis: 'beta', sign: -1 },
+      { gesture: 'flip-right', axis: 'beta', sign: 1 },
+      { gesture: 'flip-up', axis: 'alpha', sign: -1 },
+      { gesture: 'flip-down', axis: 'alpha', sign: 1 },
     ];
 
     it.each(cases)(
@@ -195,13 +195,13 @@ describe('createVirtualSensorSource', () => {
           if (!rate) {
             throw new Error('Expected non-null rotationRate');
           }
-          expect(rate.alpha).toBe(0);
-          if (axis === 'gamma') {
-            expect(rate.beta).toBe(0);
-            return rate.gamma;
-          }
           expect(rate.gamma).toBe(0);
-          return rate.beta;
+          if (axis === 'beta') {
+            expect(rate.alpha).toBe(0);
+            return rate.beta;
+          }
+          expect(rate.beta).toBe(0);
+          return rate.alpha;
         });
 
         // Sign matches W3C convention and magnitude matches target peak
@@ -239,9 +239,9 @@ describe('createVirtualSensorSource', () => {
       });
 
       const active = motions.slice(0, -5);
-      const peak = Math.max(...active.map((m) => m.rotationRate?.gamma ?? 0));
+      const peak = Math.max(...active.map((m) => m.rotationRate?.beta ?? 0));
       const angle = active.reduce(
-        (sum, m) => sum + (m.rotationRate?.gamma ?? 0) * (m.intervalMs / 1000),
+        (sum, m) => sum + (m.rotationRate?.beta ?? 0) * (m.intervalMs / 1000),
         0,
       );
 
@@ -254,10 +254,10 @@ describe('createVirtualSensorSource', () => {
       source.simulateGesture('flip-left', { magnitude: 5 });
       const clampedActive = motions.slice(0, -5);
       const clampedPeak = Math.max(
-        ...clampedActive.map((m) => Math.abs(m.rotationRate?.gamma ?? 0)),
+        ...clampedActive.map((m) => Math.abs(m.rotationRate?.beta ?? 0)),
       );
       const clampedAngle = clampedActive.reduce(
-        (sum, m) => sum + Math.abs(m.rotationRate?.gamma ?? 0) * (m.intervalMs / 1000),
+        (sum, m) => sum + Math.abs(m.rotationRate?.beta ?? 0) * (m.intervalMs / 1000),
         0,
       );
       expect(clampedPeak).toBeCloseTo(320, 5);

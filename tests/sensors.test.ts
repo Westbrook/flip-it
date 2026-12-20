@@ -253,7 +253,7 @@ describe('createBrowserSensorSource', () => {
       expect(motions[1]).toMatchObject({
         acceleration: { x: -5, y: 2, z: 9 },
         accelerationIncludingGravity: { x: -7, y: 3, z: 19 },
-        rotationRate: { alpha: 10, beta: -30, gamma: 20 },
+        rotationRate: { alpha: -20, beta: 10, gamma: 30 },
       });
 
       screen.orientation.angle = 180;
@@ -261,7 +261,7 @@ describe('createBrowserSensorSource', () => {
       expect(motions[2]).toMatchObject({
         acceleration: { x: -2, y: -5, z: 9 },
         accelerationIncludingGravity: { x: -3, y: -7, z: 19 },
-        rotationRate: { alpha: 10, beta: -20, gamma: -30 },
+        rotationRate: { alpha: -10, beta: -20, gamma: 30 },
       });
 
       screen.orientation.angle = 270;
@@ -269,7 +269,7 @@ describe('createBrowserSensorSource', () => {
       expect(motions[3]).toMatchObject({
         acceleration: { x: 5, y: -2, z: 9 },
         accelerationIncludingGravity: { x: 7, y: -3, z: 19 },
-        rotationRate: { alpha: 10, beta: 30, gamma: -20 },
+        rotationRate: { alpha: 20, beta: -10, gamma: 30 },
       });
 
       screen.orientation.angle = -90;
@@ -277,7 +277,7 @@ describe('createBrowserSensorSource', () => {
       expect(motions[4]).toMatchObject({
         acceleration: { x: 5, y: -2, z: 9 },
         accelerationIncludingGravity: { x: 7, y: -3, z: 19 },
-        rotationRate: { alpha: 10, beta: 30, gamma: -20 },
+        rotationRate: { alpha: 20, beta: -10, gamma: 30 },
       });
     });
 
@@ -408,20 +408,20 @@ describe('createBrowserSensorSource', () => {
       linearInstance.timestamp = 216;
       linearInstance.dispatchEvent(new Event('reading'));
 
-      gyroInstance.x = Math.PI; // 180 deg/s -> beta (device)
-      gyroInstance.y = Math.PI / 2; // 90 deg/s -> gamma (device)
-      gyroInstance.z = Math.PI / 4; // 45 deg/s -> alpha (device)
+      gyroInstance.x = Math.PI; // 180 deg/s -> alpha (device)
+      gyroInstance.y = Math.PI / 2; // 90 deg/s -> beta (device)
+      gyroInstance.z = Math.PI / 4; // 45 deg/s -> gamma (device)
       gyroInstance.timestamp = 232;
       gyroInstance.dispatchEvent(new Event('reading'));
 
       expect(motions).toHaveLength(3);
       const latest = motions[2];
-      // Screen angle is 90 deg: (x, y) -> (-y, x); (beta, gamma) -> (-gamma, beta)
+      // Screen angle is 90 deg: (x, y) -> (-y, x); (alpha, beta) -> (-beta, alpha)
       expect(latest?.acceleration).toEqual({ x: -3, y: 2, z: 5 });
       expect(latest?.accelerationIncludingGravity).toEqual({ x: -3, y: 2, z: 14.81 });
-      expect(latest?.rotationRate?.alpha).toBeCloseTo(45, 5);
-      expect(latest?.rotationRate?.beta).toBeCloseTo(-90, 5);
-      expect(latest?.rotationRate?.gamma).toBeCloseTo(180, 5);
+      expect(latest?.rotationRate?.alpha).toBeCloseTo(-90, 5);
+      expect(latest?.rotationRate?.beta).toBeCloseTo(180, 5);
+      expect(latest?.rotationRate?.gamma).toBeCloseTo(45, 5);
       expect(latest?.timestamp).toBe(232);
       expect(errors).toHaveLength(0);
 

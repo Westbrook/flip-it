@@ -284,11 +284,11 @@ export function createGestureRecognizer(
     };
   }
 
-  function updateReboundLock(beta: number, gamma: number, timestamp: number): void {
+  function updateReboundLock(alpha: number, beta: number, timestamp: number): void {
     if (lockedOppositeType === null) {
       return;
     }
-    const primaryMag = Math.hypot(beta, gamma);
+    const primaryMag = Math.hypot(alpha, beta);
     if (primaryMag < REBOUND_NEUTRAL_VEL_DEG_PER_SEC) {
       if (neutralSince === null) {
         neutralSince = timestamp;
@@ -330,10 +330,10 @@ export function createGestureRecognizer(
       }
     }
 
-    updateReboundLock(beta, gamma, timestamp);
+    updateReboundLock(alpha, beta, timestamp);
 
     if (capture !== null) {
-      const primaryRate = capture.axis === 'roll' ? gamma : beta;
+      const primaryRate = capture.axis === 'roll' ? beta : alpha;
       const signedRate = primaryRate * capture.sign;
 
       // Condition 2: primary axis reverses sign
@@ -342,7 +342,7 @@ export function createGestureRecognizer(
         if (finalized !== null) {
           events.push(finalized);
         }
-        updateReboundLock(beta, gamma, timestamp);
+        updateReboundLock(alpha, beta, timestamp);
         return;
       }
 
@@ -362,7 +362,7 @@ export function createGestureRecognizer(
         if (finalized !== null) {
           events.push(finalized);
         }
-        updateReboundLock(beta, gamma, timestamp);
+        updateReboundLock(alpha, beta, timestamp);
       }
       return;
     }
@@ -372,15 +372,15 @@ export function createGestureRecognizer(
       return;
     }
 
-    const absGamma = Math.abs(gamma);
     const absBeta = Math.abs(beta);
-    if (Math.max(absGamma, absBeta) < t.flipVelocityDegPerSec) {
+    const absAlpha = Math.abs(alpha);
+    if (Math.max(absBeta, absAlpha) < t.flipVelocityDegPerSec) {
       return;
     }
 
-    const useRoll = absGamma >= absBeta;
+    const useRoll = absBeta >= absAlpha;
     const axis: 'roll' | 'pitch' = useRoll ? 'roll' : 'pitch';
-    const rawRate = useRoll ? gamma : beta;
+    const rawRate = useRoll ? beta : alpha;
     const sign: 1 | -1 = rawRate >= 0 ? 1 : -1;
     const type: FlipDirectionGestureType = useRoll
       ? sign > 0
@@ -659,9 +659,9 @@ export function createGestureRecognizer(
           if (crossMag > 1e-6) {
             const angleRad = Math.atan2(crossMag, dot);
             const scaleDegPerSec = (angleRad * RAD_TO_DEG) / (crossMag * dtSec);
-            beta = cx * scaleDegPerSec;
-            gamma = cy * scaleDegPerSec;
-            alpha = cz * scaleDegPerSec;
+            alpha = cx * scaleDegPerSec;
+            beta = cy * scaleDegPerSec;
+            gamma = cz * scaleDegPerSec;
           }
           hasRotation = true;
         }

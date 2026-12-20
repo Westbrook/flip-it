@@ -50,13 +50,13 @@ function rotationForDirection(
 ): RotationRate {
   switch (gesture) {
     case 'flip-left':
-      return { alpha: 0, beta: 0, gamma: -signedVelocity };
-    case 'flip-right':
-      return { alpha: 0, beta: 0, gamma: signedVelocity };
-    case 'flip-up':
       return { alpha: 0, beta: -signedVelocity, gamma: 0 };
-    case 'flip-down':
+    case 'flip-right':
       return { alpha: 0, beta: signedVelocity, gamma: 0 };
+    case 'flip-up':
+      return { alpha: -signedVelocity, beta: 0, gamma: 0 };
+    case 'flip-down':
+      return { alpha: signedVelocity, beta: 0, gamma: 0 };
   }
 }
 

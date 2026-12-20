@@ -5,7 +5,10 @@ import {
   type DiscreteGestureType,
   detectCapabilities,
   type FlipController,
+  type MotionSample,
   type NavigationMode,
+  type SensorSource,
+  type SensorSourceHandlers,
 } from '../src/index.js';
 import { createVirtualSensorSource } from '../src/testing.js';
 
@@ -216,6 +219,8 @@ const mMag = document.getElementById('m-mag');
 const mAngle = document.getElementById('m-angle');
 const mVel = document.getElementById('m-vel');
 const mDur = document.getElementById('m-dur');
+const mRawRot = document.getElementById('m-raw-rot');
+const mRawGrav = document.getElementById('m-raw-grav');
 const barMag = document.getElementById('bar-mag');
 const barAngle = document.getElementById('bar-angle');
 const barVel = document.getElementById('bar-vel');
@@ -499,19 +504,102 @@ function flashRecalBadge(reason: 'manual' | 'auto' | 'clutch'): void {
   }, 900);
 }
 
+let lastRawUpdateMs = 0;
+let pendingRawSample: MotionSample | null = null;
+let rawUpdateTimer: ReturnType<typeof setTimeout> | null = null;
+let rawRafId: number | null = null;
+
+function clearScheduledRawTelemetry(): void {
+  if (rawUpdateTimer !== null) {
+    clearTimeout(rawUpdateTimer);
+    rawUpdateTimer = null;
+  }
+  if (rawRafId !== null) {
+    cancelAnimationFrame(rawRafId);
+    rawRafId = null;
+  }
+  pendingRawSample = null;
+}
+
+function flushRawTelemetry(): void {
+  rawRafId = null;
+  const sample = pendingRawSample;
+  if (!sample) return;
+  pendingRawSample = null;
+  lastRawUpdateMs = performance.now();
+
+  if (mRawRot) {
+    const r = sample.rotationRate;
+    mRawRot.textContent = r
+      ? `${r.alpha.toFixed(0)} / ${r.beta.toFixed(0)} / ${r.gamma.toFixed(0)} deg/s`
+      : 'null (no gyro)';
+  }
+  if (mRawGrav) {
+    const g = sample.accelerationIncludingGravity;
+    mRawGrav.textContent = g
+      ? `${g.x.toFixed(2)} / ${g.y.toFixed(2)} / ${g.z.toFixed(2)} m/s²`
+      : '—';
+  }
+}
+
+function scheduleRawTelemetry(sample: MotionSample): void {
+  pendingRawSample = sample;
+  const elapsed = performance.now() - lastRawUpdateMs;
+  if (elapsed >= 80) {
+    if (rawUpdateTimer !== null) {
+      clearTimeout(rawUpdateTimer);
+      rawUpdateTimer = null;
+    }
+    if (rawRafId === null) {
+      rawRafId = requestAnimationFrame(flushRawTelemetry);
+    }
+    return;
+  }
+  if (rawUpdateTimer === null && rawRafId === null) {
+    rawUpdateTimer = setTimeout(() => {
+      rawUpdateTimer = null;
+      if (rawRafId === null) {
+        rawRafId = requestAnimationFrame(flushRawTelemetry);
+      }
+    }, 80 - elapsed);
+  }
+}
+
+function tapSensorSource(inner: SensorSource): SensorSource {
+  const reqPerm = inner.requestPermission?.bind(inner);
+  return {
+    ...(reqPerm ? { requestPermission: reqPerm } : {}),
+    start(handlers: SensorSourceHandlers) {
+      return inner.start({
+        ...handlers,
+        onMotion(sample) {
+          scheduleRawTelemetry(sample);
+          handlers.onMotion(sample);
+        },
+      });
+    },
+    stop() {
+      clearScheduledRawTelemetry();
+      inner.stop();
+    },
+  };
+}
+
 function mountController(mode: NavigationMode, clutchMode: ClutchMode, virtual: boolean): void {
   controller?.destroy();
+  clearScheduledRawTelemetry();
   useVirtual = virtual;
   if (sourceToggleBtn) {
     sourceToggleBtn.textContent = virtual ? 'Use Hardware IMU' : 'Use Virtual Sim';
   }
   virtualSource = createVirtualSensorSource();
-  const source = virtual
+  const baseSource = virtual
     ? virtualSource
     : createBrowserSensorSource({
         clutch: { mode: clutchMode, holdDelayMs: tuning.holdDelayMs },
         preferGenericSensors: tuning.preferGenericSensors,
       });
+  const source = tapSensorSource(baseSource);
 
   controller = createFlipIt({
     source,
@@ -985,7 +1073,7 @@ document.getElementById('sim-hold-recal')?.addEventListener('click', async () =>
       timestamp: baseTs + i * 100,
       intervalMs: 100,
       accelerationIncludingGravity: g25,
-      rotationRate: { alpha: 0, beta: 0, gamma: 5 },
+      rotationRate: { alpha: 0, beta: 5, gamma: 0 },
     });
   }
 });

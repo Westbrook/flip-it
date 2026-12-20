@@ -2,9 +2,9 @@
  * Locked public TypeScript contract for `flip-it`.
  *
  * Coordinate & rotation conventions follow the W3C Device Orientation and Motion spec:
- * - `rotationRate.alpha`: yaw around Z-axis (deg/s)
- * - `rotationRate.beta`: pitch around X-axis (deg/s); `+` = nod top toward user (`flip-down`), `-` = flick away (`flip-up`)
- * - `rotationRate.gamma`: roll around Y-axis (deg/s); `+` = roll right (`flip-right`), `-` = roll left (`flip-left`)
+ * - `rotationRate.alpha`: pitch rate around X-axis (deg/s); `+` = nod top toward user (`flip-down`), `-` = flick top away (`flip-up`)
+ * - `rotationRate.beta`: roll rate around Y-axis (deg/s); `+` = roll right (`flip-right`), `-` = roll left (`flip-left`)
+ * - `rotationRate.gamma`: yaw rate around Z-axis (deg/s; flat twist)
  */
 
 export interface Vector3 {
@@ -14,11 +14,11 @@ export interface Vector3 {
 }
 
 export interface RotationRate {
-  /** Yaw rate around device Z-axis (deg/s) */
-  readonly alpha: number;
   /** Pitch rate around device X-axis (deg/s) */
-  readonly beta: number;
+  readonly alpha: number;
   /** Roll rate around device Y-axis (deg/s) */
+  readonly beta: number;
+  /** Yaw rate around device Z-axis (deg/s) */
   readonly gamma: number;
 }
 

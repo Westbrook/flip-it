@@ -139,17 +139,17 @@ function remapRotationRate(
   if (!r || r.alpha == null || r.beta == null || r.gamma == null) {
     return null;
   }
-  const alpha = nz(r.alpha);
-  const { beta, gamma } = r;
+  const { alpha, beta } = r;
+  const gamma = nz(r.gamma);
   switch (angle) {
     case 90:
-      return { alpha, beta: nz(-gamma), gamma: nz(beta) };
+      return { alpha: nz(-beta), beta: nz(alpha), gamma };
     case 180:
-      return { alpha, beta: nz(-beta), gamma: nz(-gamma) };
+      return { alpha: nz(-alpha), beta: nz(-beta), gamma };
     case 270:
-      return { alpha, beta: nz(gamma), gamma: nz(-beta) };
+      return { alpha: nz(beta), beta: nz(-alpha), gamma };
     default:
-      return { alpha, beta: nz(beta), gamma: nz(gamma) };
+      return { alpha: nz(alpha), beta: nz(beta), gamma };
   }
 }
 
@@ -419,9 +419,9 @@ export function createBrowserSensorSource(options?: BrowserSensorSourceOptions):
           const v = readSensorVector(sensor);
           if (v && v.x != null && v.y != null && v.z != null) {
             latestRotation = {
-              alpha: v.z * RAD_TO_DEG,
-              beta: v.x * RAD_TO_DEG,
-              gamma: v.y * RAD_TO_DEG,
+              alpha: v.x * RAD_TO_DEG,
+              beta: v.y * RAD_TO_DEG,
+              gamma: v.z * RAD_TO_DEG,
             };
           }
           emitGenericMotion(resolveTimestamp(sensor.timestamp, winLike));

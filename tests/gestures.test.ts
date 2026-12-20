@@ -47,7 +47,7 @@ function tiltEvents(events: readonly FlipGestureEvent[]): TiltGestureEvent[] {
 function feedFlipPulse(
   recognizer: ReturnType<typeof createGestureRecognizer>,
   opts: {
-    axis: 'beta' | 'gamma';
+    axis: 'alpha' | 'beta';
     rates: readonly number[];
     startTs?: number;
     intervalMs?: number;
@@ -64,9 +64,9 @@ function feedFlipPulse(
         intervalMs,
         timestamp: startTs + i * intervalMs,
         rotationRate: {
-          alpha: 0,
+          alpha: opts.axis === 'alpha' ? rate : 0,
           beta: opts.axis === 'beta' ? rate : 0,
-          gamma: opts.axis === 'gamma' ? rate : 0,
+          gamma: 0,
         },
       }),
     );
@@ -81,7 +81,7 @@ describe('createGestureRecognizer', () => {
       const recognizer = createGestureRecognizer();
 
       const right = feedFlipPulse(recognizer, {
-        axis: 'gamma',
+        axis: 'beta',
         rates: [150, 220, 240, 190, 90],
         startTs: 0,
       });
@@ -90,7 +90,7 @@ describe('createGestureRecognizer', () => {
 
       recognizer.reset();
       const left = feedFlipPulse(recognizer, {
-        axis: 'gamma',
+        axis: 'beta',
         rates: [-150, -220, -240, -190, -90],
         startTs: 0,
       });
@@ -99,7 +99,7 @@ describe('createGestureRecognizer', () => {
 
       recognizer.reset();
       const down = feedFlipPulse(recognizer, {
-        axis: 'beta',
+        axis: 'alpha',
         rates: [150, 220, 240, 190, 90],
         startTs: 0,
       });
@@ -108,7 +108,7 @@ describe('createGestureRecognizer', () => {
 
       recognizer.reset();
       const up = feedFlipPulse(recognizer, {
-        axis: 'beta',
+        axis: 'alpha',
         rates: [-150, -220, -240, -190, -90],
         startTs: 0,
       });
@@ -121,7 +121,7 @@ describe('createGestureRecognizer', () => {
 
       // Small flip just above floor (110 deg/s, ~13.7 deg)
       const small = feedFlipPulse(recognizer, {
-        axis: 'gamma',
+        axis: 'beta',
         rates: [120, 150, 160, 145, 140, 140, 80],
         startTs: 0,
       });
@@ -133,7 +133,7 @@ describe('createGestureRecognizer', () => {
 
       // Large forceful flip (near/above 320 deg/s and >= 50 deg)
       const large = feedFlipPulse(recognizer, {
-        axis: 'gamma',
+        axis: 'beta',
         rates: [200, 340, 420, 420, 390, 360, 340, 120],
         startTs: 0,
         intervalMs: 20,
@@ -158,7 +158,7 @@ describe('createGestureRecognizer', () => {
       const recognizer = createGestureRecognizer();
       // 180 deg/s for 2 frames (32ms) = ~5.76 deg < 12 deg
       const emitted = feedFlipPulse(recognizer, {
-        axis: 'gamma',
+        axis: 'beta',
         rates: [180, 180, 20],
         startTs: 0,
       });
@@ -170,7 +170,7 @@ describe('createGestureRecognizer', () => {
 
       // Constant velocity over > 90ms window triggers condition 3 (timestamp - start >= 90)
       const byWindow = feedFlipPulse(recognizer, {
-        axis: 'gamma',
+        axis: 'beta',
         rates: [180, 180, 180, 180, 180, 180, 180],
         startTs: 0,
         intervalMs: 16,
@@ -182,7 +182,7 @@ describe('createGestureRecognizer', () => {
 
       // Reversal after sufficient angle triggers condition 2
       const byReversal = feedFlipPulse(recognizer, {
-        axis: 'beta',
+        axis: 'alpha',
         rates: [250, 280, 280, -80],
         startTs: 0,
         intervalMs: 20,
@@ -197,7 +197,7 @@ describe('createGestureRecognizer', () => {
         makeMotion({
           intervalMs: 50,
           timestamp: 100,
-          rotationRate: { alpha: 0, beta: 0, gamma: 280 }, // 14 deg
+          rotationRate: { alpha: 0, beta: 280, gamma: 0 }, // 14 deg
         }),
       );
       expect(flipEvents(first)).toHaveLength(0);
@@ -222,7 +222,7 @@ describe('createGestureRecognizer', () => {
 
       // Fire flip-right ending around t=64
       const first = feedFlipPulse(recognizer, {
-        axis: 'gamma',
+        axis: 'beta',
         rates: [180, 240, 240, 200, 90],
         startTs: 0,
         intervalMs: 16,
@@ -232,7 +232,7 @@ describe('createGestureRecognizer', () => {
 
       // 1) Opposite pulse 90ms after flip -> suppressed by flipCooldownMs (320ms)
       const reboundDuringCooldown = feedFlipPulse(recognizer, {
-        axis: 'gamma',
+        axis: 'beta',
         rates: [-180, -240, -240, -100],
         startTs: flipTs + 90,
         intervalMs: 16,
@@ -245,14 +245,14 @@ describe('createGestureRecognizer', () => {
           makeMotion({
             intervalMs: 20,
             timestamp: t,
-            rotationRate: { alpha: 0, beta: 0, gamma: -40 },
+            rotationRate: { alpha: 0, beta: -40, gamma: 0 },
           }),
         );
         expect(flipEvents(res)).toHaveLength(0);
       }
 
       const oppositeWithoutNeutral = feedFlipPulse(recognizer, {
-        axis: 'gamma',
+        axis: 'beta',
         rates: [-180, -240, -240, -90],
         startTs: flipTs + 380,
         intervalMs: 16,
@@ -265,13 +265,13 @@ describe('createGestureRecognizer', () => {
           makeMotion({
             intervalMs: 20,
             timestamp: t,
-            rotationRate: { alpha: 0, beta: 0, gamma: 5 },
+            rotationRate: { alpha: 0, beta: 5, gamma: 0 },
           }),
         );
       }
 
       const oppositeAfterNeutral = feedFlipPulse(recognizer, {
-        axis: 'gamma',
+        axis: 'beta',
         rates: [-180, -240, -240, -200, -90],
         startTs: flipTs + 560,
         intervalMs: 16,
@@ -284,7 +284,7 @@ describe('createGestureRecognizer', () => {
       const recognizer = createGestureRecognizer();
 
       const first = feedFlipPulse(recognizer, {
-        axis: 'gamma',
+        axis: 'beta',
         rates: [200, 240, 240, 200, 90],
         startTs: 0,
         intervalMs: 16,
@@ -305,7 +305,7 @@ describe('createGestureRecognizer', () => {
 
       // Immediately after cooldown (no extra post-cooldown neutral frames), flip-left should fire
       const opposite = feedFlipPulse(recognizer, {
-        axis: 'gamma',
+        axis: 'beta',
         rates: [-200, -240, -240, -200, -90],
         startTs: flipTs + 330,
         intervalMs: 16,
@@ -796,7 +796,7 @@ describe('createGestureRecognizer', () => {
               timestamp: t,
               intervalMs: 50,
               accelerationIncludingGravity: g25,
-              rotationRate: { alpha: 0, beta: 0, gamma: 8 },
+              rotationRate: { alpha: 0, beta: 8, gamma: 0 },
             }),
           ),
         );
@@ -853,7 +853,7 @@ describe('createGestureRecognizer', () => {
           timestamp: 650,
           intervalMs: 50,
           accelerationIncludingGravity: g20,
-          rotationRate: { alpha: 0, beta: 0, gamma: 25 },
+          rotationRate: { alpha: 0, beta: 25, gamma: 0 },
         }),
       );
       expect(recalTimes).toHaveLength(0);

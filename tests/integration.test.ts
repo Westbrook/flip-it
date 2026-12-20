@@ -236,7 +236,7 @@ describe('flip-it end-to-end integration (unmocked)', () => {
         timestamp: t,
         intervalMs: 100,
         accelerationIncludingGravity: g25,
-        rotationRate: { alpha: 0, beta: 0, gamma: 5 },
+        rotationRate: { alpha: 0, beta: 5, gamma: 0 },
       });
     }
 

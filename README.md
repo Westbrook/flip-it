@@ -139,7 +139,7 @@ const recognizer = createGestureRecognizer({
 const events = recognizer.pushMotion({
   acceleration: { x: 0, y: 0, z: 0 },
   accelerationIncludingGravity: { x: 0, y: 9.8, z: 0 },
-  rotationRate: { alpha: 0, beta: 0, gamma: 210 },
+  rotationRate: { alpha: 0, beta: 210, gamma: 0 },
   intervalMs: 16,
   timestamp: 1000,
 });

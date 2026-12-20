@@ -355,6 +355,7 @@ export interface DomNavigator {
   activateCurrent(): FlipTarget | null;
   dismissCurrent(): boolean;
   hasDismissibleLayer(): boolean;
+  getActiveLayer(): HTMLElement | null;
   scroll(direction: 'up' | 'down', px?: number): void;
   getCurrent(): FlipTarget | null;
   getRoot(): HTMLElement | null;

@@ -247,4 +247,62 @@ describe('flip-it end-to-end integration (unmocked)', () => {
 
     controller.destroy();
   });
+
+  it('auto-isolates dynamically opened <dialog open> and dismisses it on flip-up without touching background', async () => {
+    const root = document.createElement('div');
+    root.innerHTML = `
+      <header><button id="hdr-btn">Header</button></header>
+      <main>
+        <button id="bg-btn">Background</button>
+      </main>
+      <dialog id="dyn-modal">
+        <button id="dyn-ok">OK</button>
+      </dialog>
+    `;
+    document.body.appendChild(root);
+
+    const scrollBySpy = vi.spyOn(window, 'scrollBy').mockImplementation(() => {});
+    const source = createVirtualSensorSource();
+    const controller = createFlipIt({
+      source,
+      navigator: { root, viewportOnly: false },
+      watchdogTimeoutMs: 0,
+    });
+    await controller.start();
+
+    expect(controller.getState().targetCount).toBe(2);
+    const dialog = root.querySelector<HTMLDialogElement>('#dyn-modal');
+    expect(dialog).not.toBeNull();
+    dialog?.setAttribute('open', '');
+
+    // Also emit a heavy tilt pitch while dialog is open -> must NOT scroll background window
+    source.emitMotion({
+      timestamp: 10,
+      intervalMs: 16,
+      accelerationIncludingGravity: { x: 0, y: 9.8, z: 0 },
+    });
+    source.emitMotion({
+      timestamp: 200,
+      intervalMs: 100,
+      accelerationIncludingGravity: { x: 0, y: 6.0, z: -7.7 },
+    });
+    expect(scrollBySpy).not.toHaveBeenCalled();
+
+    let commandEventTarget: EventTarget | null = null;
+    let commandName: string | null = null;
+    dialog?.addEventListener('flip-command', (event) => {
+      commandEventTarget = event.target;
+      commandName = event.detail.command;
+    });
+
+    source.simulateGesture('flip-up', { magnitude: 0.6, timestamp: 400 });
+
+    expect(commandName).toBe('dismiss');
+    expect(commandEventTarget).toBe(dialog);
+    expect(dialog?.hasAttribute('open')).toBe(false);
+    expect(controller.getState().targetCount).toBe(2);
+    expect(scrollBySpy).not.toHaveBeenCalled();
+
+    controller.destroy();
+  });
 });

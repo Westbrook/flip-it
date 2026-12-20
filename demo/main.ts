@@ -248,6 +248,17 @@ const demoPopover = document.getElementById('demo-popover') as
   | null;
 const dialogCloseBtn = document.getElementById('dialog-close-btn');
 const dialogActionBtn = document.getElementById('dialog-action-btn');
+const dialogLiveStatus = document.getElementById('dialog-live-status');
+const popoverLiveStatus = document.getElementById('popover-live-status');
+
+function setOverlayLiveStatus(text: string): void {
+  if (demoDialog?.hasAttribute('open') && dialogLiveStatus) {
+    dialogLiveStatus.textContent = text;
+  }
+  if (isPopoverCurrentlyOpen() && popoverLiveStatus) {
+    popoverLiveStatus.textContent = text;
+  }
+}
 
 const caps = detectCapabilities();
 if (capBadges) {
@@ -709,6 +720,9 @@ function mountController(mode: NavigationMode, clutchMode: ClutchMode, virtual: 
       if (mDur) {
         mDur.textContent = `${Math.round(g.durationMs)} ms · (${lastTilt.x.toFixed(2)}, ${lastTilt.y.toFixed(2)})`;
       }
+      setOverlayLiveStatus(
+        `${g.type} (peak ${Math.round(g.peakVelocityDegPerSec)}°/s, ${g.angleDeg.toFixed(1)}°) → ${g.type === 'flip-up' && overlay ? 'dismiss' : g.type}`,
+      );
       pushLog({
         kind: 'gesture',
         type: 'flip-gesture',
@@ -729,6 +743,7 @@ function mountController(mode: NavigationMode, clutchMode: ClutchMode, virtual: 
       if (mVel) mVel.textContent = `${g.peakImpulseMps2.toFixed(1)} m/s²`;
       if (barVel)
         barVel.style.width = `${Math.min(100, Math.round((g.peakImpulseMps2 / 15) * 100))}%`;
+      setOverlayLiveStatus(`${g.type} (z=${g.peakImpulseMps2.toFixed(1)} m/s²)`);
       pushLog({
         kind: 'gesture',
         type: 'flip-gesture',
@@ -748,6 +763,9 @@ function mountController(mode: NavigationMode, clutchMode: ClutchMode, virtual: 
     const beforeTargetEl = target?.element ?? null;
     const beforeOverlay = getActiveOverlayDescription();
     const claimed = e.defaultPrevented;
+    setOverlayLiveStatus(
+      `command: ${command}${claimed ? ' (preventDefault)' : ''} on ${target?.label ?? beforeOverlay ?? 'root'}`,
+    );
 
     // Defer verification one microtask so FlipItController finishes executing the default command
     queueMicrotask(() => {
@@ -1091,7 +1109,23 @@ pinnedModeSelect?.addEventListener('change', () => {
 
 openDialogBtn?.addEventListener('click', () => {
   demoDialog?.showModal();
+  if (dialogLiveStatus) dialogLiveStatus.textContent = 'Dialog open — try Flip ↑ (flick top away)';
   raisePinnedDock();
+  controller?.refreshTargets();
+  controller?.dispatch('next');
+});
+
+demoDialog?.addEventListener('close', () => {
+  controller?.refreshTargets();
+});
+
+demoPopover?.addEventListener('toggle', () => {
+  if (isPopoverCurrentlyOpen()) {
+    if (popoverLiveStatus) {
+      popoverLiveStatus.textContent = 'Popover open — try Flip ↑ (flick top away)';
+    }
+    raisePinnedDock();
+  }
   controller?.refreshTargets();
 });
 

@@ -186,6 +186,9 @@ vi.mock('../src/dom.js', () => ({
       hasDismissibleLayer() {
         return Boolean(root?.querySelector('dialog[open]'));
       },
+      getActiveLayer() {
+        return root?.querySelector<HTMLElement>('dialog[open]') ?? null;
+      },
       scroll(direction, px) {
         domControl.scrollCalls.push({ direction, px });
       },
@@ -1132,6 +1135,49 @@ describe('FlipItController', () => {
     expect(domRecals.map((r) => r.reason)).toEqual(['manual', 'clutch', 'auto']);
     expect(ctrlRecals[1]?.timestamp).toBe(200);
     expect(ctrlRecals[2]?.timestamp).toBe(1500);
+
+    controller.destroy();
+  });
+
+  it('suppresses cycle tilt scrolling and dispatches dismiss directly on <dialog open> when activeTarget is null', async () => {
+    const root = document.createElement('div');
+    root.innerHTML = `<dialog id="modal" open><button id="ok">OK</button></dialog>`;
+    document.body.appendChild(root);
+    const dialog = root.querySelector<HTMLDialogElement>('#modal');
+    if (!dialog) throw new Error('Expected dialog');
+
+    const source = createMockSensorSource();
+    const controller = createFlipIt({
+      source,
+      navigator: { root, mode: 'cycle' },
+      watchdogTimeoutMs: 0,
+    });
+    await controller.start();
+
+    // Heavy tilt in cycle mode must NOT trigger background scroll while dialog is open
+    recognizerControl.orientationHandler = () => [makeTiltEvent(0, -0.95, 500)];
+    source.emitOrientation();
+    expect(domControl.scrollCalls).toHaveLength(0);
+
+    // Clear active target and verify dismiss targets <dialog open> directly
+    const okBtn = root.querySelector<HTMLButtonElement>('#ok');
+    if (okBtn) okBtn.remove();
+    controller.refreshTargets();
+    expect(controller.getState().activeTarget).toBeNull();
+
+    let seenTarget: EventTarget | null = null;
+    let seenCommand: string | null = null;
+    dialog.addEventListener('flip-command', (e) => {
+      seenTarget = e.target;
+      seenCommand = e.detail.command;
+    });
+
+    recognizerControl.motionHandler = () => [makeFlipEvent('flip-up')];
+    source.emitMotion();
+
+    expect(seenCommand).toBe('dismiss');
+    expect(seenTarget).toBe(dialog);
+    expect(dialog.hasAttribute('open')).toBe(false);
 
     controller.destroy();
   });

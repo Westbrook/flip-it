@@ -376,6 +376,7 @@ export function createDomNavigator(options?: NavigatorOptions): DomNavigator {
 
   let targets: readonly FlipTarget[] = [];
   let currentTarget: FlipTarget | null = null;
+  let activeLayer: HTMLElement | null = null;
 
   const getRoot = (): HTMLElement | null => {
     if (options?.root) {
@@ -385,6 +386,16 @@ export function createDomNavigator(options?: NavigatorOptions): DomNavigator {
       return document.body ?? null;
     }
     return null;
+  };
+
+  const getActiveLayer = (): HTMLElement | null => {
+    const root = getRoot();
+    if (!root) {
+      return null;
+    }
+    const doc = getOwnerDocument(root);
+    const win = getWindow(doc);
+    return findTopmostLayer(root, win);
   };
 
   const setActiveTarget = (next: FlipTarget | null): FlipTarget | null => {
@@ -412,6 +423,7 @@ export function createDomNavigator(options?: NavigatorOptions): DomNavigator {
   const refresh = (): readonly FlipTarget[] => {
     const root = getRoot();
     if (!root) {
+      activeLayer = null;
       setActiveTarget(null);
       targets = [];
       return targets;
@@ -420,12 +432,14 @@ export function createDomNavigator(options?: NavigatorOptions): DomNavigator {
     const doc = getOwnerDocument(root);
     const win = getWindow(doc);
     if (isSubtreeSkipped(root, win)) {
+      activeLayer = null;
       setActiveTarget(null);
       targets = [];
       return targets;
     }
 
     const topLayer = findTopmostLayer(root, win);
+    activeLayer = topLayer;
     const scanContainer = topLayer ?? root;
 
     const regionMemo = new Map<Element, string>();
@@ -475,10 +489,21 @@ export function createDomNavigator(options?: NavigatorOptions): DomNavigator {
     return targets;
   };
 
-  const step = (delta: 1 | -1): FlipTarget | null => {
-    if (targets.length === 0) {
+  const ensureLayerSync = (): void => {
+    const root = getRoot();
+    if (!root) {
+      return;
+    }
+    const doc = getOwnerDocument(root);
+    const win = getWindow(doc);
+    const currentLayer = findTopmostLayer(root, win);
+    if (currentLayer !== activeLayer || targets.length === 0) {
       refresh();
     }
+  };
+
+  const step = (delta: 1 | -1): FlipTarget | null => {
+    ensureLayerSync();
     if (targets.length === 0) {
       return setActiveTarget(null);
     }
@@ -498,9 +523,7 @@ export function createDomNavigator(options?: NavigatorOptions): DomNavigator {
   };
 
   const stepRegion = (delta: 1 | -1): FlipTarget | null => {
-    if (targets.length === 0) {
-      refresh();
-    }
+    ensureLayerSync();
     if (targets.length === 0) {
       return setActiveTarget(null);
     }
@@ -547,9 +570,7 @@ export function createDomNavigator(options?: NavigatorOptions): DomNavigator {
   };
 
   const snapToTilt = (tiltX: number, tiltY: number): FlipTarget | null => {
-    if (targets.length === 0) {
-      refresh();
-    }
+    ensureLayerSync();
     if (targets.length === 0) {
       return setActiveTarget(null);
     }
@@ -585,6 +606,7 @@ export function createDomNavigator(options?: NavigatorOptions): DomNavigator {
   };
 
   const activateCurrent = (): FlipTarget | null => {
+    ensureLayerSync();
     if (!currentTarget) {
       return null;
     }
@@ -592,27 +614,16 @@ export function createDomNavigator(options?: NavigatorOptions): DomNavigator {
     return currentTarget;
   };
 
-  const hasDismissibleLayer = (): boolean => {
-    const root = getRoot();
-    if (!root) {
-      return false;
-    }
-    const doc = getOwnerDocument(root);
-    const win = getWindow(doc);
-    return findTopmostLayer(root, win) !== null;
-  };
+  const hasDismissibleLayer = (): boolean => getActiveLayer() !== null;
 
   const dismissCurrent = (): boolean => {
-    const root = getRoot();
-    if (!root) {
-      return false;
-    }
-    const doc = getOwnerDocument(root);
-    const win = getWindow(doc);
-    const layer = findTopmostLayer(root, win);
+    const layer = getActiveLayer();
     if (!layer) {
       return false;
     }
+    const root = getRoot();
+    const doc = getOwnerDocument(root);
+    const win = getWindow(doc);
 
     if (isDialogOpen(layer)) {
       const dialog = layer as HTMLDialogElement;
@@ -652,6 +663,20 @@ export function createDomNavigator(options?: NavigatorOptions): DomNavigator {
   };
 
   const scroll = (direction: 'up' | 'down', px?: number): void => {
+    const amount = px ?? scrollStepPx;
+    const delta = (direction === 'down' ? 1 : -1) * amount;
+    const layer = getActiveLayer();
+    if (layer !== null) {
+      if (layer.scrollHeight > layer.clientHeight && typeof layer.scrollBy === 'function') {
+        try {
+          layer.scrollBy({ top: delta, behavior: 'smooth' });
+        } catch {
+          layer.scrollBy(0, delta);
+        }
+      }
+      return;
+    }
+
     const root = getRoot();
     const doc = getOwnerDocument(root);
     const win = getWindow(doc);
@@ -659,8 +684,6 @@ export function createDomNavigator(options?: NavigatorOptions): DomNavigator {
       return;
     }
 
-    const amount = px ?? scrollStepPx;
-    const delta = (direction === 'down' ? 1 : -1) * amount;
     try {
       win.scrollBy({ top: delta, behavior: 'smooth' });
     } catch {
@@ -675,6 +698,7 @@ export function createDomNavigator(options?: NavigatorOptions): DomNavigator {
       currentTarget.element.removeAttribute(ACTIVE_ATTR);
       currentTarget = null;
     }
+    activeLayer = null;
     targets = [];
   };
 
@@ -686,6 +710,7 @@ export function createDomNavigator(options?: NavigatorOptions): DomNavigator {
     activateCurrent,
     dismissCurrent,
     hasDismissibleLayer,
+    getActiveLayer,
     scroll,
     getCurrent,
     getRoot,

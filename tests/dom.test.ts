@@ -536,6 +536,33 @@ describe('createDomNavigator', () => {
     nav.destroy();
   });
 
+  it('auto-syncs newly opened <dialog open> on step() and blocks window scrolling', () => {
+    document.body.innerHTML = `
+      <main>
+        <button id="bg-btn">Background</button>
+      </main>
+      <dialog id="modal">
+        <button id="modal-btn">Modal Action</button>
+      </dialog>
+    `;
+    const scrollBySpy = vi.spyOn(window, 'scrollBy').mockImplementation(() => {});
+    const nav = createDomNavigator({ viewportOnly: false });
+    expect(nav.step(1)?.element.id).toBe('bg-btn');
+
+    // Open dialog dynamically without calling nav.refresh()
+    const dialog = byId('modal');
+    dialog.setAttribute('open', '');
+    expect(nav.getActiveLayer()).toBe(dialog);
+    expect(nav.step(1)?.element.id).toBe('modal-btn');
+
+    // scroll() must not scroll the background window while modal is open
+    scrollBySpy.mockClear();
+    nav.scroll('down', 200);
+    expect(scrollBySpy).not.toHaveBeenCalled();
+
+    nav.destroy();
+  });
+
   it('respects custom root option and degrades safely in SSR when document is undefined', () => {
     document.body.innerHTML = `
       <button id="outside">Outside</button>

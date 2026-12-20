@@ -532,6 +532,7 @@ export class FlipItController<TCommand extends string = DefaultFlipCommand>
 
   #executeCommand(command: TCommand, sourceGesture: FlipGestureEvent | null): boolean {
     const previous = this.#navigator?.getCurrent() ?? null;
+    const beforeLayer = this.#navigator?.getActiveLayer() ?? null;
     const commandDetail: FlipCommandDetail<TCommand> = {
       command,
       sourceGesture,
@@ -603,6 +604,15 @@ export class FlipItController<TCommand extends string = DefaultFlipCommand>
         this.#targetCount = nextCount;
         countChanged = true;
       }
+    } else if (command === 'activate' && this.#navigator) {
+      const afterLayer = this.#navigator.getActiveLayer();
+      if (afterLayer !== beforeLayer) {
+        const nextCount = this.#navigator.refresh().length;
+        if (nextCount !== this.#targetCount) {
+          this.#targetCount = nextCount;
+          countChanged = true;
+        }
+      }
     }
 
     const current = this.#navigator?.getCurrent() ?? null;
@@ -635,6 +645,9 @@ export class FlipItController<TCommand extends string = DefaultFlipCommand>
     }
 
     if (this.#mode === 'cycle') {
+      if (this.#navigator?.hasDismissibleLayer()) {
+        return;
+      }
       if (
         Math.abs(event.tiltY) >= TILT_SCROLL_THRESHOLD &&
         event.timestamp - this.#lastAutoScrollAt >= TILT_SCROLL_INTERVAL_MS
@@ -688,7 +701,10 @@ export class FlipItController<TCommand extends string = DefaultFlipCommand>
     let domAllowed = true;
     if (this.#dispatchDomEvents) {
       const localTarget =
-        activeTarget?.element ?? this.#navigator?.getRoot() ?? this.#globalDomTarget;
+        activeTarget?.element ??
+        this.#navigator?.getActiveLayer() ??
+        this.#navigator?.getRoot() ??
+        this.#globalDomTarget;
       if (localTarget && localTarget !== this) {
         domAllowed = localTarget.dispatchEvent(
           new CustomEvent(type, {

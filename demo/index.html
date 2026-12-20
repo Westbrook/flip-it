@@ -896,6 +896,9 @@
         While open, <code>flip-it</code> isolates focus scanning inside this dialog and dynamically maps
         <code>flip-up</code> <em>(flick top away)</em> to <code>dismiss</code>.
       </p>
+      <p id="dialog-live-status" style="margin: 0 0 10px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.72rem; color: var(--accent)">
+        Waiting for gesture…
+      </p>
       <div class="row">
         <button type="button" id="dialog-action-btn">Primary Action</button>
         <button type="button" id="dialog-close-btn">Close Dialog</button>
@@ -905,6 +908,9 @@
     <div id="demo-popover" popover>
       <p style="margin: 0 0 8px; font-size: 0.85rem">
         Popover top layer — try <strong>Flip ↑ (flick top away)</strong> to dismiss.
+      </p>
+      <p id="popover-live-status" style="margin: 0 0 8px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.72rem; color: var(--accent)">
+        Waiting for gesture…
       </p>
       <button type="button" popovertarget="demo-popover" popovertargetaction="hide">Dismiss</button>
     </div>

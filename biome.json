@@ -6,7 +6,7 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["**", "!dist", "!dist-demo", "!node_modules"]
+    "includes": ["**", "!dist", "!dist-demo", "!node_modules", "!demo/theme.css"]
   },
   "formatter": {
     "enabled": true,

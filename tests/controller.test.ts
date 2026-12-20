@@ -765,11 +765,24 @@ describe('FlipItController', () => {
     expect(targetChanges[0]?.current?.element.id).toBe('b2');
     spatial.destroy();
 
-    // Cycle mode auto-scroll with 250ms throttle
+    // Cycle mode disables tilt-to-scroll by default
+    const cycleDefaultSource = createMockSensorSource();
+    const cycleDefault = createFlipIt({
+      source: cycleDefaultSource,
+      navigator: { root, mode: 'cycle' },
+      watchdogTimeoutMs: 0,
+    });
+    await cycleDefault.start();
+    recognizerControl.orientationHandler = () => [makeTiltEvent(0, 0.95, 100)];
+    cycleDefaultSource.emitOrientation();
+    expect(domControl.scrollCalls).toHaveLength(0);
+    cycleDefault.destroy();
+
+    // Cycle mode opt-in auto-scroll with 250ms throttle
     const cycleSource = createMockSensorSource();
     const cycle = createFlipIt({
       source: cycleSource,
-      navigator: { root, mode: 'cycle' },
+      navigator: { root, mode: 'cycle', tiltScroll: true },
       watchdogTimeoutMs: 0,
     });
     await cycle.start();
@@ -1149,7 +1162,7 @@ describe('FlipItController', () => {
     const source = createMockSensorSource();
     const controller = createFlipIt({
       source,
-      navigator: { root, mode: 'cycle' },
+      navigator: { root, mode: 'cycle', tiltScroll: true },
       watchdogTimeoutMs: 0,
     });
     await controller.start();

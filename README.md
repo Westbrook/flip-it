@@ -132,7 +132,7 @@ import { createGestureRecognizer } from 'flip-it/headless';
 
 const recognizer = createGestureRecognizer({
   flipVelocityDegPerSec: 110,
-  flipMinAngleDeg: 12,
+  flipMinAngleDeg: 3,
   backTapImpulseMps2: 5.5,
 });
 

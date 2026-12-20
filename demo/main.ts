@@ -146,6 +146,7 @@ interface TuningState {
   watchdogTimeoutMs: number;
   focusStrategy: 'attribute' | 'native-focus';
   viewportOnly: boolean;
+  tiltScroll: boolean;
   haptics: boolean;
   pauseOnHidden: boolean;
   dispatchDomEvents: boolean;
@@ -155,7 +156,7 @@ interface TuningState {
 const DEFAULT_TUNING: TuningState = {
   flipVelocityDegPerSec: 110,
   flipMaxVelocityDegPerSec: 320,
-  flipMinAngleDeg: 12,
+  flipMinAngleDeg: 3,
   flipMaxAngleDeg: 50,
   peakCaptureWindowMs: 160,
   flipCooldownMs: 320,
@@ -174,6 +175,7 @@ const DEFAULT_TUNING: TuningState = {
   watchdogTimeoutMs: 1500,
   focusStrategy: 'attribute',
   viewportOnly: false,
+  tiltScroll: false,
   haptics: true,
   pauseOnHidden: true,
   dispatchDomEvents: true,
@@ -475,6 +477,7 @@ function syncTuningUI(): void {
   };
   setCheck('tune-autoRecalibrateWhileClutched', tuning.autoRecalibrateWhileClutched);
   setCheck('tune-viewportOnly', tuning.viewportOnly);
+  setCheck('tune-tiltScroll', tuning.tiltScroll);
   setCheck('tune-haptics', tuning.haptics);
   setCheck('tune-pauseOnHidden', tuning.pauseOnHidden);
   setCheck('tune-dispatchDomEvents', tuning.dispatchDomEvents);
@@ -644,6 +647,7 @@ function mountController(mode: NavigationMode, clutchMode: ClutchMode, virtual: 
       viewportOnly: tuning.viewportOnly,
       focusStrategy: tuning.focusStrategy,
       scrollStepPx: tuning.scrollStepPx,
+      tiltScroll: tuning.tiltScroll,
     },
     watchdogTimeoutMs: virtual ? 0 : tuning.watchdogTimeoutMs,
     haptics: tuning.haptics,
@@ -914,6 +918,7 @@ for (const { key, format } of SLIDER_META) {
 const checkboxBindings: Array<{ id: string; key: keyof TuningState }> = [
   { id: 'tune-autoRecalibrateWhileClutched', key: 'autoRecalibrateWhileClutched' },
   { id: 'tune-viewportOnly', key: 'viewportOnly' },
+  { id: 'tune-tiltScroll', key: 'tiltScroll' },
   { id: 'tune-haptics', key: 'haptics' },
   { id: 'tune-pauseOnHidden', key: 'pauseOnHidden' },
   { id: 'tune-dispatchDomEvents', key: 'dispatchDomEvents' },

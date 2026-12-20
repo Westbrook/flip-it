@@ -34,7 +34,7 @@ interface ResolvedThresholds {
 const DEFAULT_THRESHOLDS: ResolvedThresholds = {
   flipVelocityDegPerSec: 110,
   flipMaxVelocityDegPerSec: 320,
-  flipMinAngleDeg: 12,
+  flipMinAngleDeg: 3,
   flipMaxAngleDeg: 50,
   peakCaptureWindowMs: 160,
   flipCooldownMs: 320,

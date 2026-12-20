@@ -57,6 +57,7 @@ export class FlipItController<TCommand extends string = DefaultFlipCommand>
   readonly #watchdogTimeoutMs: number;
   readonly #haptics: boolean;
   readonly #pauseOnHidden: boolean;
+  readonly #tiltScroll: boolean;
   readonly #clutchMode: ClutchMode;
   readonly #bindings: Record<DiscreteGestureType, TCommand | null>;
   readonly #hasExplicitFlipUp: boolean;
@@ -120,6 +121,7 @@ export class FlipItController<TCommand extends string = DefaultFlipCommand>
     this.#watchdogTimeoutMs = options?.watchdogTimeoutMs ?? DEFAULT_WATCHDOG_TIMEOUT_MS;
     this.#haptics = options?.haptics ?? true;
     this.#pauseOnHidden = options?.pauseOnHidden ?? true;
+    this.#tiltScroll = options?.navigator?.tiltScroll ?? false;
     this.#clutchMode = options?.clutch?.mode ?? 'optional';
 
     const userBindings = options?.bindings;
@@ -645,7 +647,7 @@ export class FlipItController<TCommand extends string = DefaultFlipCommand>
     }
 
     if (this.#mode === 'cycle') {
-      if (this.#navigator?.hasDismissibleLayer()) {
+      if (!this.#tiltScroll || this.#navigator?.hasDismissibleLayer()) {
         return;
       }
       if (

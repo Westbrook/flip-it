@@ -156,10 +156,10 @@ describe('createGestureRecognizer', () => {
 
     it('rejects micro-jitter below flipMinAngleDeg', () => {
       const recognizer = createGestureRecognizer();
-      // 180 deg/s for 2 frames (32ms) = ~5.76 deg < 12 deg
+      // 120 deg/s for 1 frame (16ms) = 1.92 deg < 3 deg default
       const emitted = feedFlipPulse(recognizer, {
         axis: 'beta',
-        rates: [180, 180, 20],
+        rates: [120, 20],
         startTs: 0,
       });
       expect(emitted).toHaveLength(0);

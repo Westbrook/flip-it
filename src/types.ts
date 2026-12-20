@@ -170,7 +170,7 @@ export interface GestureThresholds {
   readonly flipVelocityDegPerSec?: number;
   /** Angular velocity ceiling in deg/s mapped to magnitude 1.0 (default: 320) */
   readonly flipMaxVelocityDegPerSec?: number;
-  /** Minimum integrated rotation angle in degrees to reject jitter (default: 12) */
+  /** Minimum integrated rotation angle in degrees to reject jitter (default: 3) */
   readonly flipMinAngleDeg?: number;
   /** Rotation angle in degrees mapped to magnitude 1.0 (default: 50) */
   readonly flipMaxAngleDeg?: number;
@@ -222,6 +222,8 @@ export interface NavigatorOptions {
   readonly focusStrategy?: 'attribute' | 'native-focus';
   /** Scroll step in CSS px for scroll-up / scroll-down commands (default: 240) */
   readonly scrollStepPx?: number;
+  /** Enable continuous tilt-to-scroll in 'cycle' mode (default: false) */
+  readonly tiltScroll?: boolean;
 }
 
 export interface BrowserSensorSourceOptions {

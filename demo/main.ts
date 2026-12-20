@@ -186,6 +186,7 @@ interface TuningState {
   flipCooldownMs: number;
   requireReturn: boolean;
   returnWindowMs: number;
+  axisDominanceRatio: number;
   backTapImpulseMps2: number;
   backTapMaxImpulseMps2: number;
   backTapMaxRotationDegPerSec: number;
@@ -219,6 +220,7 @@ const DEFAULT_TUNING: TuningState = {
   flipCooldownMs: 320,
   requireReturn: false,
   returnWindowMs: 360,
+  axisDominanceRatio: 1.3,
   backTapImpulseMps2: 5.5,
   backTapMaxImpulseMps2: 15,
   backTapMaxRotationDegPerSec: 45,
@@ -251,6 +253,7 @@ const SLIDER_META: Array<{ key: keyof TuningState; format: (v: number) => string
   { key: 'peakCaptureWindowMs', format: (v) => `${v} ms` },
   { key: 'flipCooldownMs', format: (v) => `${v} ms` },
   { key: 'returnWindowMs', format: (v) => `${v} ms` },
+  { key: 'axisDominanceRatio', format: (v) => (v <= 1 ? 'off (1.00×)' : `${v.toFixed(2)}×`) },
   { key: 'backTapImpulseMps2', format: (v) => `${v.toFixed(1)} m/s²` },
   { key: 'backTapMaxImpulseMps2', format: (v) => `${v.toFixed(1)} m/s²` },
   { key: 'backTapMaxRotationDegPerSec', format: (v) => `${v}°/s` },
@@ -781,6 +784,7 @@ function mountController(
       flipCooldownMs: tuning.flipCooldownMs,
       requireReturn: tuning.requireReturn,
       returnWindowMs: tuning.returnWindowMs,
+      axisDominanceRatio: tuning.axisDominanceRatio,
       backTapImpulseMps2: tuning.backTapImpulseMps2,
       backTapMaxImpulseMps2: tuning.backTapMaxImpulseMps2,
       backTapMaxRotationDegPerSec: tuning.backTapMaxRotationDegPerSec,

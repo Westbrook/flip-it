@@ -1083,4 +1083,128 @@ describe('createGestureRecognizer', () => {
       expect(lateReturn).toHaveLength(0);
     });
   });
+
+  describe('axis disambiguation', () => {
+    it('classifies flip by full-stroke integrated angle rather than the first frame crossing threshold', () => {
+      const recognizer = createGestureRecognizer({
+        flipVelocityDegPerSec: 80,
+        flipMinAngleDeg: 10,
+        axisDominanceRatio: 1.3,
+      });
+
+      // Frame 1: beta (roll) barely crosses 80 deg/s first (90 vs 70).
+      // Subsequent frames: alpha (pitch down) strongly dominates the stroke!
+      const frames: Array<{ alpha: number; beta: number }> = [
+        { alpha: 70, beta: 90 },
+        { alpha: 200, beta: 40 },
+        { alpha: 240, beta: 30 },
+        { alpha: 220, beta: 20 },
+        { alpha: 180, beta: 10 },
+        { alpha: 80, beta: 0 },
+      ];
+      const emitted = frames.flatMap((r, i) =>
+        flipEvents(
+          recognizer.pushMotion(
+            makeMotion({
+              timestamp: i * 20,
+              intervalMs: 20,
+              rotationRate: { alpha: r.alpha, beta: r.beta, gamma: 0 },
+            }),
+          ),
+        ),
+      );
+      expect(emitted).toHaveLength(1);
+      expect(emitted[0]?.type).toBe('flip-down');
+      expect(emitted[0]?.peakVelocityDegPerSec).toBe(240);
+      expect(emitted[0]?.angleDeg).toBeCloseTo(19.8, 2);
+    });
+
+    it('rejects ambiguous diagonal flicks when dominant/secondary ratio is below axisDominanceRatio and allows them when disabled', () => {
+      const diagonalFrames: Array<{ alpha: number; beta: number }> = [
+        { alpha: 150, beta: 170 },
+        { alpha: 180, beta: 200 },
+        { alpha: 170, beta: 190 },
+        { alpha: 60, beta: 70 },
+      ];
+      // Ratio = 630 / 560 = 1.125 < 1.3 default
+      const gated = createGestureRecognizer({
+        flipVelocityDegPerSec: 80,
+        flipMinAngleDeg: 10,
+        axisDominanceRatio: 1.3,
+      });
+      const rejected = diagonalFrames.flatMap((r, i) =>
+        flipEvents(
+          gated.pushMotion(
+            makeMotion({
+              timestamp: i * 20,
+              intervalMs: 20,
+              rotationRate: { alpha: r.alpha, beta: r.beta, gamma: 0 },
+            }),
+          ),
+        ),
+      );
+      expect(rejected).toHaveLength(0);
+
+      // With axisDominanceRatio: 1 (disabled), the stronger roll axis wins
+      const ungated = createGestureRecognizer({
+        flipVelocityDegPerSec: 80,
+        flipMinAngleDeg: 10,
+        axisDominanceRatio: 1,
+      });
+      const accepted = diagonalFrames.flatMap((r, i) =>
+        flipEvents(
+          ungated.pushMotion(
+            makeMotion({
+              timestamp: i * 20,
+              intervalMs: 20,
+              rotationRate: { alpha: r.alpha, beta: r.beta, gamma: 0 },
+            }),
+          ),
+        ),
+      );
+      expect(accepted).toHaveLength(1);
+      expect(accepted[0]?.type).toBe('flip-right');
+    });
+
+    it('does not let a frame-1 blip toward the locked opposite axis block a genuine orthogonal flip', () => {
+      const recognizer = createGestureRecognizer({
+        flipVelocityDegPerSec: 80,
+        flipMinAngleDeg: 10,
+        flipCooldownMs: 120,
+        axisDominanceRatio: 1.3,
+      });
+
+      // First flip: flip-right (locks opposite: flip-left until neutral hold)
+      const first = feedFlipPulse(recognizer, {
+        axis: 'beta',
+        rates: [140, 220, 200, 80],
+        startTs: 0,
+        intervalMs: 20,
+      });
+      expect(first).toHaveLength(1);
+      expect(first[0]?.type).toBe('flip-right');
+
+      // After cooldown (without neutral hold), an orthogonal flip-up starts with a tiny -beta blip
+      const orthoFrames: Array<{ alpha: number; beta: number }> = [
+        { alpha: -70, beta: -85 },
+        { alpha: -210, beta: -20 },
+        { alpha: -230, beta: -10 },
+        { alpha: -200, beta: 0 },
+        { alpha: -60, beta: 0 },
+      ];
+      const second = orthoFrames.flatMap((r, i) =>
+        flipEvents(
+          recognizer.pushMotion(
+            makeMotion({
+              timestamp: 300 + i * 20,
+              intervalMs: 20,
+              rotationRate: { alpha: r.alpha, beta: r.beta, gamma: 0 },
+            }),
+          ),
+        ),
+      );
+      expect(second).toHaveLength(1);
+      expect(second[0]?.type).toBe('flip-up');
+    });
+  });
 });

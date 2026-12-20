@@ -182,6 +182,8 @@ export interface GestureThresholds {
   readonly requireReturn?: boolean;
   /** Max window in ms after an outbound flip peak to detect the return motion (default: 360) */
   readonly returnWindowMs?: number;
+  /** Required dominant-to-secondary integrated angle ratio to accept a flip axis; <= 1 disables (default: 1.3) */
+  readonly axisDominanceRatio?: number;
   /** Linear Z-acceleration spike floor in m/s^2 for back-tap (default: 5.5) */
   readonly backTapImpulseMps2?: number;
   /** Linear Z-acceleration ceiling in m/s^2 mapped to magnitude 1.0 (default: 15) */

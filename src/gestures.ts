@@ -21,6 +21,7 @@ interface ResolvedThresholds {
   readonly flipCooldownMs: number;
   readonly requireReturn: boolean;
   readonly returnWindowMs: number;
+  readonly axisDominanceRatio: number;
   readonly backTapImpulseMps2: number;
   readonly backTapMaxImpulseMps2: number;
   readonly backTapMaxRotationDegPerSec: number;
@@ -42,6 +43,7 @@ const DEFAULT_THRESHOLDS: ResolvedThresholds = {
   flipCooldownMs: 320,
   requireReturn: false,
   returnWindowMs: 360,
+  axisDominanceRatio: 1.3,
   backTapImpulseMps2: 5.5,
   backTapMaxImpulseMps2: 15,
   backTapMaxRotationDegPerSec: 45,
@@ -156,14 +158,16 @@ class OneEuroFilter {
 }
 
 interface FlipCaptureState {
-  readonly type: FlipDirectionGestureType;
-  readonly axis: 'roll' | 'pitch';
-  readonly sign: 1 | -1;
   readonly startTimestamp: number;
   readonly firstDtMs: number;
   lastTimestamp: number;
-  peakVelocityDegPerSec: number;
-  angleDeg: number;
+  peakAlphaDegPerSec: number;
+  peakBetaDegPerSec: number;
+  sumAlphaDeg: number;
+  sumBetaDeg: number;
+  primaryPeakDegPerSec: number;
+  dominantAxis: 'roll' | 'pitch';
+  dominantSign: 1 | -1;
 }
 
 interface PendingReturnState {
@@ -207,6 +211,7 @@ export function createGestureRecognizer(
     flipCooldownMs: options?.flipCooldownMs ?? DEFAULT_THRESHOLDS.flipCooldownMs,
     requireReturn: options?.requireReturn ?? DEFAULT_THRESHOLDS.requireReturn,
     returnWindowMs: options?.returnWindowMs ?? DEFAULT_THRESHOLDS.returnWindowMs,
+    axisDominanceRatio: options?.axisDominanceRatio ?? DEFAULT_THRESHOLDS.axisDominanceRatio,
     backTapImpulseMps2: options?.backTapImpulseMps2 ?? DEFAULT_THRESHOLDS.backTapImpulseMps2,
     backTapMaxImpulseMps2:
       options?.backTapMaxImpulseMps2 ?? DEFAULT_THRESHOLDS.backTapMaxImpulseMps2,
@@ -282,23 +287,53 @@ export function createGestureRecognizer(
     endTimestamp: number,
   ): FlipDirectionGestureEvent | null {
     capture = null;
-    if (active.angleDeg < t.flipMinAngleDeg) {
+    const absSumBeta = Math.abs(active.sumBetaDeg);
+    const absSumAlpha = Math.abs(active.sumAlphaDeg);
+    const useRoll = absSumBeta >= absSumAlpha;
+    const axis: 'roll' | 'pitch' = useRoll ? 'roll' : 'pitch';
+    const dominantAngleDeg = useRoll ? absSumBeta : absSumAlpha;
+    const secondaryAngleDeg = useRoll ? absSumAlpha : absSumBeta;
+    const dominantPeakVel = useRoll ? active.peakBetaDegPerSec : active.peakAlphaDegPerSec;
+    const dominantSum = useRoll ? active.sumBetaDeg : active.sumAlphaDeg;
+    const sign: 1 | -1 = dominantSum >= 0 ? 1 : -1;
+    const type: FlipDirectionGestureType = useRoll
+      ? sign > 0
+        ? 'flip-right'
+        : 'flip-left'
+      : sign > 0
+        ? 'flip-down'
+        : 'flip-up';
+
+    if (lockedOppositeType === type) {
+      return null;
+    }
+    if (dominantPeakVel < t.flipVelocityDegPerSec) {
+      return null;
+    }
+    if (dominantAngleDeg < t.flipMinAngleDeg) {
+      return null;
+    }
+    if (
+      t.axisDominanceRatio > 1 &&
+      secondaryAngleDeg > 0 &&
+      dominantAngleDeg < t.axisDominanceRatio * secondaryAngleDeg
+    ) {
       return null;
     }
 
     const velSpan = Math.max(1, t.flipMaxVelocityDegPerSec - t.flipVelocityDegPerSec);
     const angleSpan = Math.max(1, t.flipMaxAngleDeg - t.flipMinAngleDeg);
-    const normVel = clamp((active.peakVelocityDegPerSec - t.flipVelocityDegPerSec) / velSpan, 0, 1);
-    const normAngle = clamp((active.angleDeg - t.flipMinAngleDeg) / angleSpan, 0, 1);
+    const normVel = clamp((dominantPeakVel - t.flipVelocityDegPerSec) / velSpan, 0, 1);
+    const normAngle = clamp((dominantAngleDeg - t.flipMinAngleDeg) / angleSpan, 0, 1);
     const magnitude = clamp(0.5 * normVel + 0.5 * normAngle, 0, 1);
     const durationMs = Math.max(active.firstDtMs, endTimestamp - active.startTimestamp);
 
     const event: FlipDirectionGestureEvent = {
       kind: 'discrete',
-      type: active.type,
+      type,
       magnitude,
-      peakVelocityDegPerSec: active.peakVelocityDegPerSec,
-      angleDeg: active.angleDeg,
+      peakVelocityDegPerSec: dominantPeakVel,
+      angleDeg: dominantAngleDeg,
       durationMs,
       clutched,
       timestamp: endTimestamp,
@@ -307,8 +342,8 @@ export function createGestureRecognizer(
     if (t.requireReturn) {
       pendingReturn = {
         event,
-        axis: active.axis,
-        returnSign: active.sign === 1 ? -1 : 1,
+        axis,
+        returnSign: sign === 1 ? -1 : 1,
         expiresAt: endTimestamp + t.returnWindowMs,
         returnThresholdDegPerSec: Math.max(10, t.flipVelocityDegPerSec * 0.6),
       };
@@ -402,10 +437,10 @@ export function createGestureRecognizer(
     }
 
     if (capture !== null) {
-      const primaryRate = capture.axis === 'roll' ? beta : alpha;
-      const signedRate = primaryRate * capture.sign;
+      const primaryRate = capture.dominantAxis === 'roll' ? beta : alpha;
+      const signedRate = primaryRate * capture.dominantSign;
 
-      // Condition 2: primary axis reverses sign
+      // Condition 2: running dominant axis reverses sign
       if (signedRate < 0) {
         const finalized = finalizeCapture(capture, timestamp);
         if (finalized !== null) {
@@ -418,16 +453,30 @@ export function createGestureRecognizer(
         return;
       }
 
-      const absRate = Math.abs(primaryRate);
-      if (absRate > capture.peakVelocityDegPerSec) {
-        capture.peakVelocityDegPerSec = absRate;
+      const absAlpha = Math.abs(alpha);
+      const absBeta = Math.abs(beta);
+      const currentMaxRate = Math.max(absAlpha, absBeta);
+      const dtSec = dtMs / 1000;
+
+      capture.sumAlphaDeg += alpha * dtSec;
+      capture.sumBetaDeg += beta * dtSec;
+      if (absAlpha > capture.peakAlphaDegPerSec) {
+        capture.peakAlphaDegPerSec = absAlpha;
       }
-      capture.angleDeg += absRate * (dtMs / 1000);
+      if (absBeta > capture.peakBetaDegPerSec) {
+        capture.peakBetaDegPerSec = absBeta;
+      }
+      if (currentMaxRate > capture.primaryPeakDegPerSec) {
+        capture.primaryPeakDegPerSec = currentMaxRate;
+      }
+      const nextUseRoll = Math.abs(capture.sumBetaDeg) >= Math.abs(capture.sumAlphaDeg);
+      capture.dominantAxis = nextUseRoll ? 'roll' : 'pitch';
+      capture.dominantSign = (nextUseRoll ? capture.sumBetaDeg : capture.sumAlphaDeg) >= 0 ? 1 : -1;
       capture.lastTimestamp = timestamp;
 
       // Condition 1 (velocity drops below 65% of peak) or Condition 3 (window elapsed)
       if (
-        absRate < PEAK_DECAY_RATIO * capture.peakVelocityDegPerSec ||
+        currentMaxRate < PEAK_DECAY_RATIO * capture.primaryPeakDegPerSec ||
         timestamp - capture.startTimestamp >= t.peakCaptureWindowMs
       ) {
         const finalized = finalizeCapture(capture, timestamp);
@@ -446,36 +495,26 @@ export function createGestureRecognizer(
 
     const absBeta = Math.abs(beta);
     const absAlpha = Math.abs(alpha);
-    if (Math.max(absBeta, absAlpha) < t.flipVelocityDegPerSec) {
+    const initialMaxRate = Math.max(absBeta, absAlpha);
+    if (initialMaxRate < t.flipVelocityDegPerSec) {
       return;
     }
 
-    const useRoll = absBeta >= absAlpha;
-    const axis: 'roll' | 'pitch' = useRoll ? 'roll' : 'pitch';
-    const rawRate = useRoll ? beta : alpha;
-    const sign: 1 | -1 = rawRate >= 0 ? 1 : -1;
-    const type: FlipDirectionGestureType = useRoll
-      ? sign > 0
-        ? 'flip-right'
-        : 'flip-left'
-      : sign > 0
-        ? 'flip-down'
-        : 'flip-up';
+    const dtSec = dtMs / 1000;
+    const initUseRoll = absBeta >= absAlpha;
+    const initSign: 1 | -1 = (initUseRoll ? beta : alpha) >= 0 ? 1 : -1;
 
-    if (lockedOppositeType === type) {
-      return;
-    }
-
-    const absRate = Math.abs(rawRate);
     capture = {
-      type,
-      axis,
-      sign,
       startTimestamp: timestamp,
       firstDtMs: dtMs,
       lastTimestamp: timestamp,
-      peakVelocityDegPerSec: absRate,
-      angleDeg: absRate * (dtMs / 1000),
+      peakAlphaDegPerSec: absAlpha,
+      peakBetaDegPerSec: absBeta,
+      sumAlphaDeg: alpha * dtSec,
+      sumBetaDeg: beta * dtSec,
+      primaryPeakDegPerSec: initialMaxRate,
+      dominantAxis: initUseRoll ? 'roll' : 'pitch',
+      dominantSign: initSign,
     };
   }
 

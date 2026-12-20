@@ -588,9 +588,21 @@ export class FlipItController<TCommand extends string = DefaultFlipCommand>
         break;
     }
 
+    let countChanged = false;
+    if (command === 'dismiss' && this.#navigator) {
+      const nextCount = this.#navigator.refresh().length;
+      if (nextCount !== this.#targetCount) {
+        this.#targetCount = nextCount;
+        countChanged = true;
+      }
+    }
+
     const current = this.#navigator?.getCurrent() ?? null;
-    if (previous?.element !== current?.element) {
+    const targetChanged = previous?.element !== current?.element;
+    if (targetChanged) {
       this.#emitTargetChange(previous, current);
+    }
+    if (targetChanged || countChanged) {
       this.#emitStateChange();
     }
 
@@ -676,7 +688,11 @@ export class FlipItController<TCommand extends string = DefaultFlipCommand>
         );
       }
     }
-    const controllerAllowed = this.dispatchEvent(new CustomEvent(type, { detail, cancelable }));
+    const ctrlEvent = new CustomEvent(type, { detail, cancelable });
+    if (!domAllowed && cancelable) {
+      ctrlEvent.preventDefault();
+    }
+    const controllerAllowed = this.dispatchEvent(ctrlEvent);
     return domAllowed && controllerAllowed;
   }
 }

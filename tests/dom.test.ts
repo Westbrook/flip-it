@@ -161,6 +161,24 @@ describe('createDomNavigator', () => {
     nav.destroy();
   });
 
+  it('excludes interactive elements inside a closed [popover] subtree', () => {
+    document.body.innerHTML = `
+      <main>
+        <button id="visible-btn">Visible</button>
+        <div popover>
+          <button id="closed-popover-btn">Hidden Popover Action</button>
+        </div>
+      </main>
+    `;
+    setRect(byId('visible-btn'), { left: 10, top: 10 });
+    setRect(byId('closed-popover-btn'), { left: 10, top: 60 });
+
+    const nav = createDomNavigator({ viewportOnly: false });
+    const targets = nav.refresh();
+    expect(targets.map((t) => t.element.id)).toEqual(['visible-btn']);
+    nav.destroy();
+  });
+
   it('traverses open Shadow DOM and resolves regions across shadow boundaries', () => {
     document.body.innerHTML = `<main id="main-region"><x-card></x-card></main>`;
     const card = document.querySelector('x-card');

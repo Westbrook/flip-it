@@ -174,7 +174,7 @@ export interface GestureThresholds {
   readonly flipMinAngleDeg?: number;
   /** Rotation angle in degrees mapped to magnitude 1.0 (default: 50) */
   readonly flipMaxAngleDeg?: number;
-  /** Max stroke capture window in ms to measure peak velocity and angle (default: 90) */
+  /** Max stroke capture window in ms to measure peak velocity and angle (default: 160) */
   readonly peakCaptureWindowMs?: number;
   /** Refractory and rebound-lock window after a discrete flip in ms (default: 320) */
   readonly flipCooldownMs?: number;

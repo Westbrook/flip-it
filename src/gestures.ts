@@ -31,7 +31,7 @@ const DEFAULT_THRESHOLDS: ResolvedThresholds = {
   flipMaxVelocityDegPerSec: 320,
   flipMinAngleDeg: 12,
   flipMaxAngleDeg: 50,
-  peakCaptureWindowMs: 90,
+  peakCaptureWindowMs: 160,
   flipCooldownMs: 320,
   backTapImpulseMps2: 5.5,
   backTapMaxImpulseMps2: 15,
@@ -200,6 +200,7 @@ export function createGestureRecognizer(options?: GestureThresholds): GestureRec
   let lastFlipTime: number | null = null;
   let lockedOppositeType: FlipDirectionGestureType | null = null;
   let neutralSince: number | null = null;
+  let neutralHoldSatisfied = false;
 
   // Gravity state for degraded-gyro derivation & tilt
   let prevDegradedG: Vector3 | null = null;
@@ -231,6 +232,7 @@ export function createGestureRecognizer(options?: GestureThresholds): GestureRec
     lastFlipTime = endTimestamp;
     lockedOppositeType = oppositeFlip(active.type);
     neutralSince = null;
+    neutralHoldSatisfied = false;
 
     return {
       kind: 'discrete',
@@ -252,18 +254,21 @@ export function createGestureRecognizer(options?: GestureThresholds): GestureRec
     if (primaryMag < REBOUND_NEUTRAL_VEL_DEG_PER_SEC) {
       if (neutralSince === null) {
         neutralSince = timestamp;
+      } else if (timestamp - neutralSince >= REBOUND_NEUTRAL_HOLD_MS) {
+        neutralHoldSatisfied = true;
       }
     } else {
+      if (neutralSince !== null && timestamp - neutralSince >= REBOUND_NEUTRAL_HOLD_MS) {
+        neutralHoldSatisfied = true;
+      }
       neutralSince = null;
     }
 
     const cooldownElapsed = lastFlipTime === null || timestamp - lastFlipTime >= t.flipCooldownMs;
-    const neutralElapsed =
-      neutralSince !== null && timestamp - neutralSince >= REBOUND_NEUTRAL_HOLD_MS;
-
-    if (cooldownElapsed && neutralElapsed) {
+    if (cooldownElapsed && neutralHoldSatisfied) {
       lockedOppositeType = null;
       neutralSince = null;
+      neutralHoldSatisfied = false;
     }
   }
 
@@ -633,6 +638,7 @@ export function createGestureRecognizer(options?: GestureThresholds): GestureRec
       lastFlipTime = null;
       lockedOppositeType = null;
       neutralSince = null;
+      neutralHoldSatisfied = false;
       prevDegradedG = null;
       lastUnitG = null;
       baselineG = null;

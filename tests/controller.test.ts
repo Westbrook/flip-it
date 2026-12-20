@@ -526,6 +526,14 @@ describe('FlipItController', () => {
     source.emitMotion();
     expect(controller.getState().activeTarget?.element).toBe(shadowBtn);
 
+    let controllerSawPrevented: boolean | null = null;
+    controller.addEventListener(
+      'flip-command',
+      (e) => {
+        controllerSawPrevented = e.defaultPrevented;
+      },
+      { once: true },
+    );
     shadow.addEventListener(
       'flip-command',
       (e) => {
@@ -535,6 +543,7 @@ describe('FlipItController', () => {
     );
     recognizerControl.motionHandler = () => [makeFlipEvent('flip-right')];
     source.emitMotion();
+    expect(controllerSawPrevented).toBe(true);
     expect(controller.getState().activeTarget?.element).toBe(shadowBtn);
 
     // Also verify dispatch() returns false when prevented

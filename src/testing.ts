@@ -23,37 +23,24 @@ function clamp(value: number, min: number, max: number): number {
 }
 
 function buildFlipWeights(targetSum: number): readonly number[] {
-  if (targetSum <= 1) {
-    return [1];
+  // Opening frame is 1.0 (peak) so it always crosses flipVelocityDegPerSec for mag >= 0.
+  // Plateau frames stay in [0.65, 1.0] so stroke capture runs until the 0.5x decay tail.
+  // Total active span stays <= 160ms (peakCaptureWindowMs).
+  if (targetSum <= 1.5) {
+    return [1, Math.max(0.25, Math.min(0.5, targetSum - 1))];
   }
-  if (targetSum <= 2.25) {
-    const scale = (targetSum - 1) / 1.25;
-    return [0.45 * scale, 1, 0.55 * scale, 0.25 * scale];
+  const tail = 0.5;
+  const remaining = targetSum - (1 + tail);
+  if (remaining <= 0.05) {
+    return [1, tail];
   }
-  if (targetSum < 2.9) {
-    const rem = targetSum - 2.25;
-    return rem <= 0.45 ? [rem, 0.45, 1, 0.55, 0.25] : [0.45, rem, 1, 0.55, 0.25];
+  const count = Math.min(9, Math.max(1, Math.ceil(remaining)));
+  const perFrame = Math.min(1, remaining / count);
+  const weights: number[] = [1];
+  for (let i = 0; i < count; i++) {
+    weights.push(perFrame);
   }
-  if (targetSum < 4) {
-    const rem = targetSum - 2.25;
-    if (rem <= 1) {
-      return [0.45, 1, rem, 0.55, 0.25];
-    }
-    if (rem < 1.1) {
-      return [0.45, rem - 0.55, 1, 0.55, 0.55, 0.25];
-    }
-    const shoulder = rem / 2;
-    return [0.45, 1, shoulder, shoulder, 0.55, 0.25];
-  }
-
-  const rem = targetSum - 2.9;
-  const shoulderCount = Math.ceil(rem);
-  const shoulder = rem / shoulderCount;
-  const weights: number[] = [0.35, 0.75, 1];
-  for (let i = 0; i < shoulderCount; i++) {
-    weights.push(shoulder);
-  }
-  weights.push(0.55, 0.25);
+  weights.push(tail);
   return weights;
 }
 

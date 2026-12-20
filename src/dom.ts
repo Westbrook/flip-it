@@ -98,6 +98,9 @@ function isSubtreeSkipped(el: Element, win: Window | null): boolean {
   if (el.tagName === 'DIALOG' && !el.hasAttribute('open')) {
     return true;
   }
+  if (el.hasAttribute('popover') && !isPopoverOpen(el)) {
+    return true;
+  }
   const style = getComputedStyleSafe(el, win);
   if (style && style.display === 'none') {
     return true;

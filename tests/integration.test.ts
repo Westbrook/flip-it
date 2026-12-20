@@ -1,0 +1,202 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createFlipIt } from '../src/index.js';
+import { createVirtualSensorSource } from '../src/testing.js';
+import type { FlipCommandDetail, FlipDirectionGestureEvent } from '../src/types.js';
+
+describe('flip-it end-to-end integration (unmocked)', () => {
+  beforeEach(() => {
+    document.body.innerHTML = '';
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 400 });
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 800 });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('recognizes sequential opposite flips through real rebound-lock', async () => {
+    const source = createVirtualSensorSource();
+    const controller = createFlipIt({
+      source,
+      navigator: { mode: 'headless' },
+      watchdogTimeoutMs: 0,
+    });
+    const seen: string[] = [];
+    controller.addEventListener('flip-gesture', (event) => {
+      if (event.detail.kind === 'discrete') {
+        seen.push(event.detail.type);
+      }
+    });
+
+    await controller.start();
+    source.simulateGesture('flip-right', { magnitude: 0.6 });
+    source.simulateGesture('flip-left', { magnitude: 0.6 });
+    source.simulateGesture('flip-up', { magnitude: 0.6 });
+    source.simulateGesture('flip-down', { magnitude: 0.6 });
+
+    expect(seen).toEqual(['flip-right', 'flip-left', 'flip-up', 'flip-down']);
+    controller.destroy();
+  });
+
+  it('differentiates small and large flip scalars monotonically', async () => {
+    const source = createVirtualSensorSource();
+    const controller = createFlipIt({
+      source,
+      navigator: { mode: 'headless' },
+      watchdogTimeoutMs: 0,
+    });
+    const flips: FlipDirectionGestureEvent[] = [];
+    controller.addEventListener('flip-gesture', (event) => {
+      const g = event.detail;
+      if (g.kind === 'discrete' && g.type.startsWith('flip-')) {
+        flips.push(g as FlipDirectionGestureEvent);
+      }
+    });
+
+    await controller.start();
+    source.simulateGesture('flip-right', { magnitude: 0.15 });
+    source.simulateGesture('flip-right', { magnitude: 0.9 });
+
+    expect(flips).toHaveLength(2);
+    const small = flips[0];
+    const large = flips[1];
+    expect(small).toBeDefined();
+    expect(large).toBeDefined();
+    if (!small || !large) {
+      throw new Error('Expected both small and large flip events');
+    }
+
+    expect(small.magnitude).toBeLessThan(0.45);
+    expect(large.magnitude).toBeGreaterThan(0.75);
+    expect(large.magnitude).toBeGreaterThan(small.magnitude);
+    expect(large.angleDeg).toBeGreaterThan(small.angleDeg);
+    expect(large.peakVelocityDegPerSec).toBeGreaterThan(small.peakVelocityDegPerSec);
+
+    controller.destroy();
+  });
+
+  it('lets an open Shadow DOM element intercept flip-command and exposes defaultPrevented on controller', async () => {
+    const root = document.createElement('div');
+    const host = document.createElement('x-slider-host');
+    const shadow = host.attachShadow({ mode: 'open' });
+    const shadowInput = document.createElement('input');
+    shadowInput.type = 'range';
+    shadowInput.id = 'shadow-range';
+    shadow.appendChild(shadowInput);
+
+    const afterBtn = document.createElement('button');
+    afterBtn.id = 'after-btn';
+    afterBtn.textContent = 'After';
+
+    root.appendChild(host);
+    root.appendChild(afterBtn);
+    document.body.appendChild(root);
+
+    const source = createVirtualSensorSource();
+    const controller = createFlipIt({
+      source,
+      navigator: { root, viewportOnly: false },
+      watchdogTimeoutMs: 0,
+    });
+    await controller.start();
+
+    // Focus the shadow input first
+    controller.dispatch('next');
+    expect(controller.getState().activeTarget?.element).toBe(shadowInput);
+
+    let claimedDetail: FlipCommandDetail | null = null;
+    shadowInput.addEventListener('flip-command', (event) => {
+      event.preventDefault();
+      claimedDetail = event.detail;
+    });
+
+    let controllerSawPrevented: boolean | null = null;
+    controller.addEventListener('flip-command', (event) => {
+      controllerSawPrevented = event.defaultPrevented;
+    });
+
+    source.simulateGesture('flip-right', { magnitude: 0.7 });
+
+    expect(claimedDetail).not.toBeNull();
+    expect((claimedDetail as FlipCommandDetail | null)?.command).toBe('next');
+    expect(controllerSawPrevented).toBe(true);
+    // Focus remained on shadowInput because preventDefault() blocked stepping
+    expect(controller.getState().activeTarget?.element).toBe(shadowInput);
+
+    controller.destroy();
+  });
+
+  it('isolates <dialog open>, resolves flip-up to dismiss, closes dialog, and updates targetCount', async () => {
+    const root = document.createElement('div');
+    root.innerHTML = `
+      <main>
+        <button id="bg-1">BG 1</button>
+        <button id="bg-2">BG 2</button>
+      </main>
+      <dialog id="modal" open>
+        <button id="modal-ok">OK</button>
+      </dialog>
+    `;
+    document.body.appendChild(root);
+
+    const source = createVirtualSensorSource();
+    const controller = createFlipIt({
+      source,
+      navigator: { root, viewportOnly: false },
+      watchdogTimeoutMs: 0,
+    });
+    await controller.start();
+
+    const dialog = root.querySelector<HTMLDialogElement>('#modal');
+    expect(dialog?.hasAttribute('open')).toBe(true);
+    expect(controller.getState().targetCount).toBe(1);
+
+    const commands: string[] = [];
+    controller.addEventListener('flip-command', (event) => {
+      commands.push(event.detail.command);
+    });
+
+    source.simulateGesture('flip-up', { magnitude: 0.6 });
+
+    expect(commands).toEqual(['dismiss']);
+    expect(dialog?.hasAttribute('open')).toBe(false);
+    expect(controller.getState().targetCount).toBe(2);
+
+    controller.destroy();
+  });
+
+  it('dispatches flip-activate and clicks the active element on double-back-tap', async () => {
+    const root = document.createElement('div');
+    const btn = document.createElement('button');
+    btn.id = 'target-btn';
+    btn.textContent = 'Confirm';
+    const clickSpy = vi.fn();
+    btn.addEventListener('click', clickSpy);
+    root.appendChild(btn);
+    document.body.appendChild(root);
+
+    const source = createVirtualSensorSource();
+    const controller = createFlipIt({
+      source,
+      navigator: { root, viewportOnly: false },
+      watchdogTimeoutMs: 0,
+    });
+    await controller.start();
+
+    controller.dispatch('next');
+    expect(controller.getState().activeTarget?.element).toBe(btn);
+
+    const activated: string[] = [];
+    controller.addEventListener('flip-activate', (event) => {
+      activated.push(event.detail.target.element.id);
+    });
+
+    source.simulateGesture('double-back-tap', { magnitude: 0.7 });
+
+    expect(activated).toEqual(['target-btn']);
+    expect(clickSpy).toHaveBeenCalledTimes(1);
+
+    controller.destroy();
+  });
+});

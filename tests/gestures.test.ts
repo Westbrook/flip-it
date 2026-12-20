@@ -166,7 +166,7 @@ describe('createGestureRecognizer', () => {
     });
 
     it('finalizes stroke when primary axis reverses sign or window elapses, and handles dt jumps', () => {
-      const recognizer = createGestureRecognizer();
+      const recognizer = createGestureRecognizer({ peakCaptureWindowMs: 90 });
 
       // Constant velocity over > 90ms window triggers condition 3 (timestamp - start >= 90)
       const byWindow = feedFlipPulse(recognizer, {
@@ -278,6 +278,40 @@ describe('createGestureRecognizer', () => {
       });
       expect(oppositeAfterNeutral).toHaveLength(1);
       expect(oppositeAfterNeutral[0]?.type).toBe('flip-left');
+    });
+
+    it('unlocks opposite flip immediately after cooldown when neutral hold completed during cooldown', () => {
+      const recognizer = createGestureRecognizer();
+
+      const first = feedFlipPulse(recognizer, {
+        axis: 'gamma',
+        rates: [200, 240, 240, 200, 90],
+        startTs: 0,
+        intervalMs: 16,
+      });
+      expect(first).toHaveLength(1);
+      const flipTs = first[0]?.timestamp ?? 64;
+
+      // Hold neutral for 80ms INSIDE the 320ms cooldown window
+      for (const offset of [16, 32, 48, 64, 80]) {
+        recognizer.pushMotion(
+          makeMotion({
+            intervalMs: 16,
+            timestamp: flipTs + offset,
+            rotationRate: { alpha: 0, beta: 0, gamma: 0 },
+          }),
+        );
+      }
+
+      // Immediately after cooldown (no extra post-cooldown neutral frames), flip-left should fire
+      const opposite = feedFlipPulse(recognizer, {
+        axis: 'gamma',
+        rates: [-200, -240, -240, -200, -90],
+        startTs: flipTs + 330,
+        intervalMs: 16,
+      });
+      expect(opposite).toHaveLength(1);
+      expect(opposite[0]?.type).toBe('flip-left');
     });
   });
 

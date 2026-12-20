@@ -203,15 +203,6 @@
         gap: 10px;
       }
 
-      [data-en-appearance='dark'] en-button[variant='ghost'] {
-        --en-button-color: #f1f5f9;
-        --en-color-action-text: #f1f5f9;
-      }
-
-      [data-en-appearance='dark'] en-button[variant='ghost']:hover {
-        --en-button-background: rgba(56, 189, 248, 0.16);
-      }
-
       /* Chunky Gesture Keycap Matrix */
       .keycap-grid {
         display: grid;
@@ -513,11 +504,7 @@
       .sim-grid en-button {
         display: block;
         width: 100%;
-      }
-
-      .sim-grid en-button::part(control) {
-        width: 100%;
-        justify-content: center;
+        --en-button-inline-size: 100%;
       }
 
       .sim-presets {

@@ -288,12 +288,16 @@
       .metric-head {
         display: flex;
         justify-content: space-between;
+        align-items: baseline;
+        gap: 8px;
         color: var(--muted);
       }
 
       .metric-head strong {
         color: var(--text);
         font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+        text-align: right;
       }
 
       .bar {
@@ -758,6 +762,8 @@
         <span class="badge" id="badge-gyro">gyro: ok</span>
         <span class="badge" id="badge-recal">recal: —</span>
         <span class="badge" id="badge-target">target: none</span>
+        <span class="badge" id="badge-layer">layer: none</span>
+        <span class="badge" id="badge-build">build: dev</span>
       </div>
     </section>
 

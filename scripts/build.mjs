@@ -1,5 +1,5 @@
-import { copyFileSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { basename, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import * as esbuild from 'esbuild';
 
@@ -49,21 +49,38 @@ async function buildDemo() {
   mkdirSync(outDir, { recursive: true });
 
   console.log('Building demo bundle...');
-  await esbuild.build({
+  const result = await esbuild.build({
     entryPoints: [resolve(root, 'demo/main.ts')],
-    outfile: resolve(outDir, 'main.js'),
+    outdir: outDir,
+    entryNames: 'main.[hash]',
     bundle: true,
     format: 'esm',
     target: 'es2022',
     minify: true,
     sourcemap: true,
+    metafile: true,
     platform: 'browser',
   });
-  copyFileSync(resolve(root, 'demo/index.html'), resolve(outDir, 'index.html'));
-  const code = readFileSync(resolve(outDir, 'main.js'));
+
+  const jsOutputKey = Object.keys(result.metafile.outputs).find((key) =>
+    /^main\.[^/]+\.js$/.test(basename(key)),
+  );
+  if (!jsOutputKey) {
+    throw new Error('Could not locate hashed demo JS bundle in esbuild metafile');
+  }
+  const bundleFileName = basename(jsOutputKey);
+  const hashMatch = /^main\.(.+)\.js$/.exec(bundleFileName);
+  const shortHash = (hashMatch ? hashMatch[1] : 'unknown').toLowerCase();
+
+  const html = readFileSync(resolve(root, 'demo/index.html'), 'utf8')
+    .replace('src="./main.js"', `src="./${bundleFileName}"`)
+    .replace('id="badge-build">build: dev', `id="badge-build">build: ${shortHash}`);
+  writeFileSync(resolve(outDir, 'index.html'), html, 'utf8');
+
+  const code = readFileSync(resolve(outDir, bundleFileName));
   const gz = gzipSync(code);
   console.log(
-    `  dist-demo/main.js — raw: ${formatBytes(code.byteLength)}, gzip: ${formatBytes(gz.byteLength)}`,
+    `  dist-demo/${bundleFileName} (build: ${shortHash}) — raw: ${formatBytes(code.byteLength)}, gzip: ${formatBytes(gz.byteLength)}`,
   );
 }
 

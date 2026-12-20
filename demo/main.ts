@@ -230,6 +230,7 @@ const badgeHand = document.getElementById('badge-hand');
 const badgeGyro = document.getElementById('badge-gyro');
 const badgeRecal = document.getElementById('badge-recal');
 const badgeTarget = document.getElementById('badge-target');
+const badgeLayer = document.getElementById('badge-layer');
 const logEl = document.getElementById('event-log');
 const clearLogBtn = document.getElementById('clear-log-btn');
 const pinModeSelect = document.getElementById('pin-mode-select') as HTMLSelectElement | null;
@@ -501,6 +502,11 @@ function renderState(): void {
   }
   if (badgeTarget) {
     badgeTarget.textContent = `target: ${s.activeTarget ? `${s.activeTarget.label} (${s.activeRegionId})` : 'none'}`;
+  }
+  if (badgeLayer) {
+    const overlay = getActiveOverlayDescription();
+    badgeLayer.textContent = `layer: ${overlay ?? 'none'}`;
+    badgeLayer.className = overlay ? 'badge ok' : 'badge';
   }
 }
 
@@ -1113,25 +1119,37 @@ openDialogBtn?.addEventListener('click', () => {
   raisePinnedDock();
   controller?.refreshTargets();
   controller?.dispatch('next');
+  renderState();
 });
 
 demoDialog?.addEventListener('close', () => {
   controller?.refreshTargets();
+  renderState();
 });
 
-demoPopover?.addEventListener('toggle', () => {
-  if (isPopoverCurrentlyOpen()) {
+demoPopover?.addEventListener('toggle', (event) => {
+  const toggleEv = event as Event & { newState?: string };
+  const isOpen = toggleEv.newState === 'open' || isPopoverCurrentlyOpen();
+  if (isOpen) {
     if (popoverLiveStatus) {
       popoverLiveStatus.textContent = 'Popover open — try Flip ↑ (flick top away)';
     }
     raisePinnedDock();
+    controller?.refreshTargets();
+    controller?.dispatch('next');
+  } else {
+    if (popoverLiveStatus) {
+      popoverLiveStatus.textContent = 'Waiting for gesture…';
+    }
+    controller?.refreshTargets();
   }
-  controller?.refreshTargets();
+  renderState();
 });
 
 dialogCloseBtn?.addEventListener('click', () => {
   demoDialog?.close();
   controller?.refreshTargets();
+  renderState();
 });
 
 dialogActionBtn?.addEventListener('click', () => {

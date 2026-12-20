@@ -73,6 +73,7 @@ export class FlipItController<TCommand extends string = DefaultFlipCommand>
   #lastAutoScrollAt = -Infinity;
   #autoPaused = false;
   #visibilityListenerAttached = false;
+  #focusInListenerAttached = false;
   #abortListenerAttached = false;
 
   readonly #onVisibilityChange = (): void => {
@@ -90,6 +91,32 @@ export class FlipItController<TCommand extends string = DefaultFlipCommand>
         this.#autoPaused = false;
         this.resume();
       }
+    }
+  };
+
+  readonly #onFocusIn = (event: Event): void => {
+    if (!this.#navigator || this.#status === 'destroyed') {
+      return;
+    }
+    const path = typeof event.composedPath === 'function' ? event.composedPath() : [];
+    const candidate = path[0] ?? event.target;
+    if (
+      !candidate ||
+      typeof candidate !== 'object' ||
+      (candidate as Node).nodeType !== 1 ||
+      typeof this.#navigator.syncToElement !== 'function'
+    ) {
+      return;
+    }
+    const el = candidate as HTMLElement;
+    const previous = this.#navigator.getCurrent();
+    if (previous?.element === el) {
+      return;
+    }
+    const synced = this.#navigator.syncToElement(el);
+    if (synced && synced.element !== previous?.element) {
+      this.#emitTargetChange(previous, synced);
+      this.#emitStateChange();
     }
   };
 
@@ -152,6 +179,11 @@ export class FlipItController<TCommand extends string = DefaultFlipCommand>
     if (this.#pauseOnHidden && typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', this.#onVisibilityChange);
       this.#visibilityListenerAttached = true;
+    }
+
+    if (this.#navigator && typeof document !== 'undefined') {
+      document.addEventListener('focusin', this.#onFocusIn);
+      this.#focusInListenerAttached = true;
     }
   }
 
@@ -310,6 +342,10 @@ export class FlipItController<TCommand extends string = DefaultFlipCommand>
     if (this.#visibilityListenerAttached && typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', this.#onVisibilityChange);
       this.#visibilityListenerAttached = false;
+    }
+    if (this.#focusInListenerAttached && typeof document !== 'undefined') {
+      document.removeEventListener('focusin', this.#onFocusIn);
+      this.#focusInListenerAttached = false;
     }
     if (this.#abortListenerAttached && this.#signal) {
       this.#signal.removeEventListener('abort', this.#onAbort);

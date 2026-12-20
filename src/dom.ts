@@ -377,7 +377,16 @@ export function createDomNavigator(options?: NavigatorOptions): DomNavigator {
   let targets: readonly FlipTarget[] = [];
   let currentTarget: FlipTarget | null = null;
   let activeLayer: HTMLElement | null = null;
+  let lastPreLayerTarget: HTMLElement | null = null;
   let pendingInitialTarget: HTMLElement | null = options?.initialTarget ?? null;
+
+  const getDeepActiveElement = (doc: Document | null): Element | null => {
+    let active: Element | null = doc?.activeElement ?? null;
+    while (active?.shadowRoot?.activeElement) {
+      active = active.shadowRoot.activeElement;
+    }
+    return active;
+  };
 
   const getRoot = (): HTMLElement | null => {
     if (options?.root) {
@@ -399,7 +408,7 @@ export function createDomNavigator(options?: NavigatorOptions): DomNavigator {
     return findTopmostLayer(root, win);
   };
 
-  const setActiveTarget = (next: FlipTarget | null): FlipTarget | null => {
+  const setActiveTarget = (next: FlipTarget | null, syncNativeFocus = true): FlipTarget | null => {
     const prev = currentTarget;
     if (prev && prev.element !== next?.element) {
       prev.element.removeAttribute(ACTIVE_ATTR);
@@ -409,7 +418,11 @@ export function createDomNavigator(options?: NavigatorOptions): DomNavigator {
 
     if (next) {
       next.element.setAttribute(ACTIVE_ATTR, 'true');
-      if (focusStrategy === 'native-focus' && typeof next.element.focus === 'function') {
+      if (
+        syncNativeFocus &&
+        focusStrategy === 'native-focus' &&
+        typeof next.element.focus === 'function'
+      ) {
         try {
           next.element.focus({ preventScroll: true });
         } catch {
@@ -425,6 +438,7 @@ export function createDomNavigator(options?: NavigatorOptions): DomNavigator {
     const root = getRoot();
     if (!root) {
       activeLayer = null;
+      lastPreLayerTarget = null;
       setActiveTarget(null);
       targets = [];
       return targets;
@@ -434,12 +448,17 @@ export function createDomNavigator(options?: NavigatorOptions): DomNavigator {
     const win = getWindow(doc);
     if (isSubtreeSkipped(root, win)) {
       activeLayer = null;
+      lastPreLayerTarget = null;
       setActiveTarget(null);
       targets = [];
       return targets;
     }
 
+    const prevLayer = activeLayer;
     const topLayer = findTopmostLayer(root, win);
+    if (prevLayer === null && topLayer !== null && currentTarget !== null) {
+      lastPreLayerTarget = currentTarget.element;
+    }
     activeLayer = topLayer;
     const scanContainer = topLayer ?? root;
 
@@ -476,24 +495,71 @@ export function createDomNavigator(options?: NavigatorOptions): DomNavigator {
 
     targets = sortTargetsVisually(collected);
 
+    const exitedLayer = prevLayer !== null && topLayer === null;
     if (currentTarget) {
       const preserved = targets.find((item) => item.element === currentTarget?.element) ?? null;
       if (preserved) {
         currentTarget = preserved;
         preserved.element.setAttribute(ACTIVE_ATTR, 'true');
       } else {
-        currentTarget.element.removeAttribute(ACTIVE_ATTR);
-        currentTarget = null;
+        const deepActive = getDeepActiveElement(doc);
+        const activeMatch = deepActive
+          ? (targets.find((item) => item.element === deepActive) ?? null)
+          : null;
+        const preLayerMatch =
+          !activeMatch && exitedLayer && lastPreLayerTarget
+            ? (targets.find((item) => item.element === lastPreLayerTarget) ?? null)
+            : null;
+        const fallback = activeMatch ?? preLayerMatch;
+        if (fallback) {
+          setActiveTarget(fallback, false);
+        } else {
+          currentTarget.element.removeAttribute(ACTIVE_ATTR);
+          currentTarget = null;
+        }
       }
     } else if (pendingInitialTarget) {
       const match = targets.find((item) => item.element === pendingInitialTarget) ?? null;
       pendingInitialTarget = null;
       if (match) {
-        setActiveTarget(match);
+        setActiveTarget(match, false);
+      }
+    } else if (exitedLayer) {
+      const deepActive = getDeepActiveElement(doc);
+      const activeMatch = deepActive
+        ? (targets.find((item) => item.element === deepActive) ?? null)
+        : null;
+      const preLayerMatch =
+        !activeMatch && lastPreLayerTarget
+          ? (targets.find((item) => item.element === lastPreLayerTarget) ?? null)
+          : null;
+      const fallback = activeMatch ?? preLayerMatch;
+      if (fallback) {
+        setActiveTarget(fallback, false);
       }
     }
 
+    if (exitedLayer) {
+      lastPreLayerTarget = null;
+    }
+
     return targets;
+  };
+
+  const syncToElement = (el: HTMLElement): FlipTarget | null => {
+    ensureLayerSync();
+    let match = targets.find((item) => item.element === el) ?? null;
+    if (!match) {
+      refresh();
+      match = targets.find((item) => item.element === el) ?? null;
+    }
+    if (!match) {
+      return currentTarget;
+    }
+    if (match.element === currentTarget?.element) {
+      return currentTarget;
+    }
+    return setActiveTarget(match, false);
   };
 
   const ensureLayerSync = (): void => {
@@ -706,6 +772,7 @@ export function createDomNavigator(options?: NavigatorOptions): DomNavigator {
       currentTarget = null;
     }
     activeLayer = null;
+    lastPreLayerTarget = null;
     targets = [];
   };
 
@@ -721,6 +788,7 @@ export function createDomNavigator(options?: NavigatorOptions): DomNavigator {
     scroll,
     getCurrent,
     getRoot,
+    syncToElement,
     destroy,
   };
 }

@@ -369,6 +369,8 @@ export interface DomNavigator {
   scroll(direction: 'up' | 'down', px?: number): void;
   getCurrent(): FlipTarget | null;
   getRoot(): HTMLElement | null;
+  /** Sync virtual active focus to a browser-focused element without re-calling focus() */
+  syncToElement?(el: HTMLElement): FlipTarget | null;
   destroy(): void;
 }
 

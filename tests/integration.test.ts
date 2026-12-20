@@ -305,4 +305,41 @@ describe('flip-it end-to-end integration (unmocked)', () => {
 
     controller.destroy();
   });
+
+  it('follows native browser focusin events to keep visible focus synchronized', async () => {
+    const root = document.createElement('div');
+    root.innerHTML = `
+      <button id="first">First</button>
+      <select id="picker">
+        <option value="a">A</option>
+        <option value="b">B</option>
+      </select>
+    `;
+    document.body.appendChild(root);
+
+    const source = createVirtualSensorSource();
+    const controller = createFlipIt({
+      source,
+      navigator: { root, viewportOnly: false },
+      watchdogTimeoutMs: 0,
+    });
+    const changes: Array<string | null> = [];
+    controller.addEventListener('flip-targetchange', (e) => {
+      changes.push(e.detail.current?.element.id ?? null);
+    });
+    await controller.start();
+
+    controller.dispatch('next');
+    expect(controller.getState().activeTarget?.element.id).toBe('first');
+
+    const picker = root.querySelector<HTMLSelectElement>('#picker');
+    expect(picker).not.toBeNull();
+    picker?.dispatchEvent(new FocusEvent('focusin', { bubbles: true, composed: true }));
+
+    expect(controller.getState().activeTarget?.element).toBe(picker);
+    expect(picker?.getAttribute('data-flip-active')).toBe('true');
+    expect(changes).toEqual(['first', 'picker']);
+
+    controller.destroy();
+  });
 });

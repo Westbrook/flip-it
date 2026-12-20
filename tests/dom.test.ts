@@ -614,4 +614,65 @@ describe('createDomNavigator', () => {
 
     nav.destroy();
   });
+
+  it('restores visible focus to pre-layer target or document.activeElement when closing a dialog', () => {
+    document.body.innerHTML = `
+      <button id="opener">Open</button>
+      <button id="other">Other</button>
+      <dialog id="modal">
+        <button id="close">Close</button>
+      </dialog>
+    `;
+    const opener = byId('opener');
+    const other = byId('other');
+    const modal = document.getElementById('modal') as HTMLDialogElement;
+    const closeBtn = byId('close');
+    const nav = createDomNavigator({ viewportOnly: false });
+
+    nav.refresh();
+    nav.step(1); // opener
+    expect(nav.getCurrent()?.element).toBe(opener);
+
+    // Open modal and move focus inside it
+    modal.setAttribute('open', '');
+    nav.refresh();
+    nav.step(1);
+    expect(nav.getCurrent()?.element).toBe(closeBtn);
+
+    // Close modal -> restores opener (pre-layer target)
+    modal.removeAttribute('open');
+    nav.refresh();
+    expect(nav.getCurrent()?.element).toBe(opener);
+    expect(opener.getAttribute('data-flip-active')).toBe('true');
+
+    // Open modal again, close it while document.activeElement is on `other` -> prefers activeElement
+    modal.setAttribute('open', '');
+    nav.refresh();
+    nav.step(1);
+    modal.removeAttribute('open');
+    other.focus();
+    nav.refresh();
+    expect(nav.getCurrent()?.element).toBe(other);
+    expect(other.getAttribute('data-flip-active')).toBe('true');
+
+    nav.destroy();
+  });
+
+  it('syncToElement moves data-flip-active without re-calling element.focus()', () => {
+    document.body.innerHTML = `
+      <button id="first">First</button>
+      <select id="sel"><option>A</option><option>B</option></select>
+    `;
+    const sel = byId('sel');
+    const focusSpy = vi.spyOn(sel, 'focus');
+    const nav = createDomNavigator({ focusStrategy: 'native-focus', viewportOnly: false });
+
+    nav.refresh();
+    nav.syncToElement?.(sel);
+    expect(nav.getCurrent()?.element).toBe(sel);
+    expect(sel.getAttribute('data-flip-active')).toBe('true');
+    expect(focusSpy).not.toHaveBeenCalled();
+
+    nav.destroy();
+  });
 });

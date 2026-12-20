@@ -7,6 +7,7 @@ export const DEFAULT_REGION_SELECTOR =
   'header, nav, main, aside, footer, [role="region"], [data-flip-region]';
 
 const ACTIVE_ATTR = 'data-flip-active';
+const ACTIVE_WITHIN_ATTR = 'data-flip-active-within';
 const ROW_TOLERANCE_PX = 8;
 const DEFAULT_SCROLL_STEP_PX = 240;
 
@@ -160,24 +161,44 @@ function walkTree(
     visitor(container);
   }
 
-  const walkChildren = (children: HTMLCollection): void => {
+  const visited = new Set<Element>();
+  const walkNode = (el: Element): void => {
+    if (visited.has(el) || isSubtreeSkipped(el, win)) {
+      return;
+    }
+    visited.add(el);
+    visitor(el);
+
+    if (el.tagName === 'SLOT') {
+      const slot = el as HTMLSlotElement;
+      const assigned =
+        typeof slot.assignedElements === 'function' ? slot.assignedElements({ flatten: true }) : [];
+      const slotChildren = assigned.length > 0 ? assigned : el.children;
+      for (let i = 0; i < slotChildren.length; i++) {
+        const child = slotChildren[i];
+        if (child) {
+          walkNode(child);
+        }
+      }
+      return;
+    }
+
+    const children = el.shadowRoot ? el.shadowRoot.children : el.children;
     for (let i = 0; i < children.length; i++) {
       const child = children[i];
-      if (!child || isSubtreeSkipped(child, win)) {
-        continue;
+      if (child) {
+        walkNode(child);
       }
-      visitor(child);
-      if (child.shadowRoot) {
-        walkChildren(child.shadowRoot.children);
-      }
-      walkChildren(child.children);
     }
   };
 
-  if (container.shadowRoot) {
-    walkChildren(container.shadowRoot.children);
+  const startChildren = container.shadowRoot ? container.shadowRoot.children : container.children;
+  for (let i = 0; i < startChildren.length; i++) {
+    const child = startChildren[i];
+    if (child) {
+      walkNode(child);
+    }
   }
-  walkChildren(container.children);
 }
 
 function findTopmostLayer(root: HTMLElement, win: Window | null): HTMLElement | null {
@@ -200,6 +221,17 @@ function findTopmostLayer(root: HTMLElement, win: Window | null): HTMLElement | 
   return topmost;
 }
 
+export function getShadowHost(node: Node): HTMLElement | null {
+  const rootNode = node.getRootNode();
+  if (rootNode && rootNode !== node.ownerDocument && 'host' in rootNode) {
+    const host = (rootNode as ShadowRoot).host;
+    if (host && host.nodeType === 1) {
+      return host as HTMLElement;
+    }
+  }
+  return null;
+}
+
 function getParentCrossingShadow(el: Element, doc: Document | null): Element | null {
   if (el.parentElement) {
     return el.parentElement;
@@ -212,6 +244,101 @@ function getParentCrossingShadow(el: Element, doc: Document | null): Element | n
     }
   }
   return null;
+}
+
+function getFlattenedText(node: Node, visited = new Set<Node>()): string {
+  if (visited.has(node)) {
+    return '';
+  }
+  visited.add(node);
+  if (node.nodeType === 3) {
+    return node.textContent ?? '';
+  }
+  if (node.nodeType !== 1) {
+    return '';
+  }
+  const el = node as Element;
+  if (el.getAttribute('aria-hidden') === 'true' || el.hasAttribute('hidden')) {
+    return '';
+  }
+  if (el.tagName === 'SLOT') {
+    const slot = el as HTMLSlotElement;
+    const assigned =
+      typeof slot.assignedNodes === 'function' ? slot.assignedNodes({ flatten: true }) : [];
+    const nodes = assigned.length > 0 ? assigned : Array.from(el.childNodes);
+    return nodes.map((child) => getFlattenedText(child, visited)).join('');
+  }
+  return Array.from(el.childNodes)
+    .map((child) => getFlattenedText(child, visited))
+    .join('');
+}
+
+function normalizeLabel(value: string | null | undefined): string {
+  return value ? value.replace(/\s+/g, ' ').trim() : '';
+}
+
+function resolveAriaLabelledBy(el: Element, doc: Document | null): string {
+  const labelledBy = el.getAttribute('aria-labelledby')?.trim();
+  if (!labelledBy) {
+    return '';
+  }
+  const rootNode = el.getRootNode() as Document | ShadowRoot;
+  const parts: string[] = [];
+  for (const id of labelledBy.split(/\s+/)) {
+    if (!id) {
+      continue;
+    }
+    const labelEl =
+      (typeof rootNode.getElementById === 'function' ? rootNode.getElementById(id) : null) ??
+      doc?.getElementById(id) ??
+      null;
+    const labelText = labelEl ? normalizeLabel(getFlattenedText(labelEl)) : '';
+    if (labelText) {
+      parts.push(labelText);
+    }
+  }
+  return normalizeLabel(parts.join(' '));
+}
+
+function resolveAssociatedLabels(el: HTMLElement, doc: Document | null): string {
+  const nativeLabels = (el as HTMLInputElement).labels;
+  if (nativeLabels && nativeLabels.length > 0) {
+    const text = normalizeLabel(
+      Array.from(nativeLabels)
+        .map((labelEl) => getFlattenedText(labelEl))
+        .join(' '),
+    );
+    if (text) {
+      return text;
+    }
+  }
+  if (!el.id) {
+    return '';
+  }
+  const rootNode = el.getRootNode() as ParentNode;
+  const escapedId =
+    typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+      ? CSS.escape(el.id)
+      : el.id.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+  const queryLabels = (scope: ParentNode | null): string => {
+    if (!scope || typeof scope.querySelectorAll !== 'function') {
+      return '';
+    }
+    try {
+      const nodes = scope.querySelectorAll(`label[for="${escapedId}"]`);
+      if (nodes.length === 0) {
+        return '';
+      }
+      return normalizeLabel(
+        Array.from(nodes)
+          .map((labelEl) => getFlattenedText(labelEl))
+          .join(' '),
+      );
+    } catch {
+      return '';
+    }
+  };
+  return queryLabels(rootNode) || (rootNode !== doc ? queryLabels(doc) : '');
 }
 
 function resolveRegionId(
@@ -241,41 +368,28 @@ function resolveRegionId(
   return '__root__';
 }
 
-function resolveLabel(el: HTMLElement, doc: Document | null): string {
-  const ariaLabel = el.getAttribute('aria-label')?.trim();
+function resolveOwnLabel(el: HTMLElement, doc: Document | null): string {
+  const ariaLabel = normalizeLabel(el.getAttribute('aria-label'));
   if (ariaLabel) {
     return ariaLabel;
   }
 
-  const labelledBy = el.getAttribute('aria-labelledby')?.trim();
+  const labelledBy = resolveAriaLabelledBy(el, doc);
   if (labelledBy) {
-    const rootNode = el.getRootNode() as Document | ShadowRoot;
-    const parts: string[] = [];
-    for (const id of labelledBy.split(/\s+/)) {
-      if (!id) {
-        continue;
-      }
-      const labelEl =
-        (typeof rootNode.getElementById === 'function' ? rootNode.getElementById(id) : null) ??
-        doc?.getElementById(id) ??
-        null;
-      const labelText = labelEl?.textContent?.trim();
-      if (labelText) {
-        parts.push(labelText);
-      }
-    }
-    const joined = parts.join(' ').trim();
-    if (joined) {
-      return joined;
-    }
+    return labelledBy;
   }
 
-  const textContent = el.textContent?.trim().replace(/\s+/g, ' ');
+  const associated = resolveAssociatedLabels(el, doc);
+  if (associated) {
+    return associated;
+  }
+
+  const textContent = normalizeLabel(getFlattenedText(el));
   if (textContent) {
     return textContent;
   }
 
-  const title = el.getAttribute('title')?.trim();
+  const title = normalizeLabel(el.getAttribute('title'));
   if (title) {
     return title;
   }
@@ -288,6 +402,32 @@ function resolveLabel(el: HTMLElement, doc: Document | null): string {
         return trimmedValue;
       }
     }
+  }
+
+  return '';
+}
+
+function resolveLabel(el: HTMLElement, doc: Document | null): string {
+  const own = resolveOwnLabel(el, doc);
+  if (own) {
+    return own;
+  }
+
+  let host = getShadowHost(el);
+  while (host) {
+    const hostAriaLabel = normalizeLabel(host.getAttribute('aria-label'));
+    if (hostAriaLabel) {
+      return hostAriaLabel;
+    }
+    const hostLabelledBy = resolveAriaLabelledBy(host, doc);
+    if (hostLabelledBy) {
+      return hostLabelledBy;
+    }
+    const hostText = normalizeLabel(getFlattenedText(host));
+    if (hostText) {
+      return hostText;
+    }
+    host = getShadowHost(host);
   }
 
   return el.tagName.toLowerCase();
@@ -376,9 +516,28 @@ export function createDomNavigator(options?: NavigatorOptions): DomNavigator {
 
   let targets: readonly FlipTarget[] = [];
   let currentTarget: FlipTarget | null = null;
+  let activeHosts: HTMLElement[] = [];
   let activeLayer: HTMLElement | null = null;
   let lastPreLayerTarget: HTMLElement | null = null;
   let pendingInitialTarget: HTMLElement | null = options?.initialTarget ?? null;
+
+  const clearActiveHosts = (): void => {
+    for (const host of activeHosts) {
+      host.removeAttribute(ACTIVE_WITHIN_ATTR);
+    }
+    activeHosts = [];
+  };
+
+  const applyActiveHosts = (el: HTMLElement): void => {
+    const hosts: HTMLElement[] = [];
+    let host = getShadowHost(el);
+    while (host) {
+      host.setAttribute(ACTIVE_WITHIN_ATTR, 'true');
+      hosts.push(host);
+      host = getShadowHost(host);
+    }
+    activeHosts = hosts;
+  };
 
   const getDeepActiveElement = (doc: Document | null): Element | null => {
     let active: Element | null = doc?.activeElement ?? null;
@@ -412,12 +571,16 @@ export function createDomNavigator(options?: NavigatorOptions): DomNavigator {
     const prev = currentTarget;
     if (prev && prev.element !== next?.element) {
       prev.element.removeAttribute(ACTIVE_ATTR);
+      clearActiveHosts();
     }
 
     currentTarget = next;
 
     if (next) {
       next.element.setAttribute(ACTIVE_ATTR, 'true');
+      if (prev?.element !== next.element) {
+        applyActiveHosts(next.element);
+      }
       if (
         syncNativeFocus &&
         focusStrategy === 'native-focus' &&
@@ -515,6 +678,7 @@ export function createDomNavigator(options?: NavigatorOptions): DomNavigator {
           setActiveTarget(fallback, false);
         } else {
           currentTarget.element.removeAttribute(ACTIVE_ATTR);
+          clearActiveHosts();
           currentTarget = null;
         }
       }
@@ -699,7 +863,19 @@ export function createDomNavigator(options?: NavigatorOptions): DomNavigator {
     const win = getWindow(doc);
 
     if (isDialogOpen(layer)) {
-      const dialog = layer as HTMLDialogElement;
+      const dialog = layer as HTMLDialogElement & { requestClose?: () => void };
+      if (typeof dialog.requestClose === 'function') {
+        dialog.requestClose();
+        refresh();
+        return true;
+      }
+      const EventCtor = (win as (Window & { Event?: typeof Event }) | null)?.Event ?? Event;
+      const cancelEvent = new EventCtor('cancel', { cancelable: true });
+      const allowed = dialog.dispatchEvent(cancelEvent);
+      if (!allowed) {
+        refresh();
+        return true;
+      }
       if (typeof dialog.close === 'function') {
         dialog.close();
       } else {
@@ -710,10 +886,26 @@ export function createDomNavigator(options?: NavigatorOptions): DomNavigator {
     }
 
     const popoverEl = layer as HTMLElement & { hidePopover?: () => void };
-    if (isPopoverOpen(layer) && typeof popoverEl.hidePopover === 'function') {
-      popoverEl.hidePopover();
-      refresh();
-      return true;
+    if (isPopoverOpen(layer)) {
+      const KeyboardEventCtor =
+        (win as (Window & { KeyboardEvent?: typeof KeyboardEvent }) | null)?.KeyboardEvent ??
+        KeyboardEvent;
+      const escEvent = new KeyboardEventCtor('keydown', {
+        key: 'Escape',
+        bubbles: true,
+        composed: true,
+        cancelable: true,
+      });
+      const allowed = layer.dispatchEvent(escEvent);
+      if (!allowed) {
+        refresh();
+        return true;
+      }
+      if (typeof popoverEl.hidePopover === 'function') {
+        popoverEl.hidePopover();
+        refresh();
+        return true;
+      }
     }
 
     if (isAriaModal(layer)) {
@@ -771,6 +963,7 @@ export function createDomNavigator(options?: NavigatorOptions): DomNavigator {
       currentTarget.element.removeAttribute(ACTIVE_ATTR);
       currentTarget = null;
     }
+    clearActiveHosts();
     activeLayer = null;
     lastPreLayerTarget = null;
     targets = [];

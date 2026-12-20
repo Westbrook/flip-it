@@ -50,8 +50,9 @@
         -webkit-tap-highlight-color: transparent;
       }
 
-      /* Active virtual focus ring set by flip-it */
-      [data-flip-active='true'] {
+      /* Active virtual focus ring set by flip-it (including mirrored Shadow DOM hosts) */
+      [data-flip-active='true'],
+      [data-flip-active-within='true']:not(en-dialog, en-drawer, en-popover, en-accordion-item, flip-slider) {
         outline: 4px solid var(--en-color-focus);
         outline-offset: 3px;
         box-shadow: 0 0 0 8px color-mix(in srgb, var(--en-color-focus) 26%, transparent);
@@ -59,6 +60,12 @@
         z-index: 3;
         scroll-margin-top: 84px;
         scroll-margin-bottom: 160px;
+      }
+
+      en-accordion-item[data-flip-active-within='true']::part(control) {
+        outline: 4px solid var(--en-color-focus);
+        outline-offset: 3px;
+        box-shadow: 0 0 0 8px color-mix(in srgb, var(--en-color-focus) 26%, transparent);
       }
 
       .page-shell {

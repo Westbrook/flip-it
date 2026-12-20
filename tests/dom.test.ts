@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createDomNavigator, triggerHaptic } from '../src/dom.js';
+import { createDomNavigator, getShadowHost, triggerHaptic } from '../src/dom.js';
 
 interface RectInput {
   left: number;
@@ -672,6 +672,166 @@ describe('createDomNavigator', () => {
     expect(nav.getCurrent()?.element).toBe(sel);
     expect(sel.getAttribute('data-flip-active')).toBe('true');
     expect(focusSpy).not.toHaveBeenCalled();
+
+    nav.destroy();
+  });
+
+  it('follows <slot> projections in open shadow overlays and hides closed overlay light DOM', () => {
+    const host = document.createElement('x-modal');
+    host.innerHTML = `
+      <button id="bg-slotted" slot="footer">Modal OK</button>
+      <button id="body-slotted">Modal Body Action</button>
+    `;
+    const shadow = host.attachShadow({ mode: 'open' });
+    shadow.innerHTML = `
+      <dialog id="inner-dialog">
+        <button id="inner-close">Close X</button>
+        <div class="body"><slot></slot></div>
+        <div class="footer"><slot name="footer"></slot></div>
+      </dialog>
+    `;
+    const pageBtn = document.createElement('button');
+    pageBtn.id = 'page-btn';
+    pageBtn.textContent = 'Page';
+    document.body.append(pageBtn, host);
+
+    const dialog = byId<HTMLDialogElement>('inner-dialog', shadow);
+    const nav = createDomNavigator({ viewportOnly: false });
+
+    // Closed shadow dialog must NOT leak slotted light-DOM children into background scan
+    expect(nav.refresh().map((t) => t.element.id)).toEqual(['page-btn']);
+
+    // Open shadow dialog must expose BOTH internal close button AND slotted light-DOM actions
+    dialog.setAttribute('open', '');
+    expect(nav.getActiveLayer()).toBe(dialog);
+    const openIds = nav.refresh().map((t) => t.element.id);
+    expect(openIds).toEqual(['inner-close', 'body-slotted', 'bg-slotted']);
+
+    nav.destroy();
+  });
+
+  it('resolves accessible labels through flattened slots, <label for>, and shadow host fallback', () => {
+    // Button with nested named/default slots (matches En Reve en-button pattern)
+    const btnHost = document.createElement('x-button');
+    btnHost.textContent = 'Save Changes';
+    const btnShadow = btnHost.attachShadow({ mode: 'open' });
+    btnShadow.innerHTML = `<button id="inner-btn"><slot name="label"><slot></slot></slot></button>`;
+
+    // Slider/input with <label for> wrapping fallback slot text (matches en-slider / en-switch)
+    const sliderHost = document.createElement('x-slider');
+    const sliderShadow = sliderHost.attachShadow({ mode: 'open' });
+    sliderShadow.innerHTML = `
+      <label for="control"><slot name="label"><slot>Flip Angle</slot></slot></label>
+      <input id="control" type="range" value="10" />
+    `;
+
+    // Empty icon-only button falling back to host aria-label
+    const iconHost = document.createElement('x-icon-btn');
+    iconHost.setAttribute('aria-label', 'Close Drawer');
+    const iconShadow = iconHost.attachShadow({ mode: 'open' });
+    iconShadow.innerHTML = `<button id="icon-inner"><slot></slot></button>`;
+
+    document.body.append(btnHost, sliderHost, iconHost);
+
+    const nav = createDomNavigator({ viewportOnly: false });
+    const targets = nav.refresh();
+
+    expect(targets.map((t) => t.label)).toEqual(['Save Changes', 'Flip Angle', 'Close Drawer']);
+    nav.destroy();
+  });
+
+  it('mirrors data-flip-active-within onto shadow hosts and cleans it up on move/refresh/destroy', () => {
+    const outer = document.createElement('x-outer');
+    const outerShadow = outer.attachShadow({ mode: 'open' });
+    const inner = document.createElement('x-inner');
+    inner.textContent = 'Nested';
+    const innerShadow = inner.attachShadow({ mode: 'open' });
+    const innerBtn = document.createElement('button');
+    innerBtn.id = 'nested-btn';
+    innerBtn.innerHTML = '<slot></slot>';
+    innerShadow.appendChild(innerBtn);
+    outerShadow.appendChild(inner);
+
+    const plainBtn = document.createElement('button');
+    plainBtn.id = 'plain-btn';
+    plainBtn.textContent = 'Plain';
+
+    document.body.append(outer, plainBtn);
+    expect(getShadowHost(innerBtn)).toBe(inner);
+    expect(getShadowHost(inner)).toBe(outer);
+    expect(getShadowHost(plainBtn)).toBeNull();
+
+    const nav = createDomNavigator({ viewportOnly: false });
+    nav.refresh();
+
+    // Move onto nested shadow button -> both inner and outer hosts get mirrored attr
+    expect(nav.step(1)?.element).toBe(innerBtn);
+    expect(innerBtn.getAttribute('data-flip-active')).toBe('true');
+    expect(inner.getAttribute('data-flip-active-within')).toBe('true');
+    expect(outer.getAttribute('data-flip-active-within')).toBe('true');
+
+    // Move onto light-DOM button -> hosts are cleared
+    expect(nav.step(1)?.element).toBe(plainBtn);
+    expect(inner.hasAttribute('data-flip-active-within')).toBe(false);
+    expect(outer.hasAttribute('data-flip-active-within')).toBe(false);
+
+    // Move back and verify destroy() clears mirrored attrs too
+    nav.step(-1);
+    expect(inner.getAttribute('data-flip-active-within')).toBe('true');
+    expect(outer.getAttribute('data-flip-active-within')).toBe('true');
+    nav.destroy();
+    expect(inner.hasAttribute('data-flip-active-within')).toBe(false);
+    expect(outer.hasAttribute('data-flip-active-within')).toBe(false);
+  });
+
+  it('respects cancelable dialog cancel/requestClose and popover Escape before native close', () => {
+    const dialog = document.createElement('dialog');
+    dialog.id = 'guarded-dialog';
+    dialog.setAttribute('open', '');
+    dialog.innerHTML = '<button id="d-btn">OK</button>';
+    document.body.appendChild(dialog);
+
+    const closeSpy = vi.fn(() => dialog.removeAttribute('open'));
+    dialog.close = closeSpy;
+
+    // 1. When cancel event is prevented, dismissCurrent() must NOT force-close the dialog
+    const nav = createDomNavigator({ viewportOnly: false });
+    const cancelSpy = vi.fn((e: Event) => e.preventDefault());
+    dialog.addEventListener('cancel', cancelSpy);
+    Object.defineProperty(dialog, 'requestClose', { configurable: true, value: undefined });
+
+    expect(nav.dismissCurrent()).toBe(true);
+    expect(cancelSpy).toHaveBeenCalledTimes(1);
+    expect(closeSpy).not.toHaveBeenCalled();
+    expect(dialog.hasAttribute('open')).toBe(true);
+
+    // 2. When dialog.requestClose is supported, prefer it over cancel/close fallback
+    const requestCloseSpy = vi.fn(() => dialog.removeAttribute('open'));
+    Object.defineProperty(dialog, 'requestClose', { configurable: true, value: requestCloseSpy });
+    expect(nav.dismissCurrent()).toBe(true);
+    expect(requestCloseSpy).toHaveBeenCalledTimes(1);
+    expect(closeSpy).not.toHaveBeenCalled();
+
+    // 3. Open popover: when Escape keydown is prevented, skip hidePopover()
+    const popover = document.createElement('div');
+    popover.id = 'guarded-pop';
+    popover.innerHTML = '<button id="p-btn">Pop</button>';
+    document.body.appendChild(popover);
+
+    const origMatches = popover.matches.bind(popover);
+    vi.spyOn(popover, 'matches').mockImplementation((selector: string) =>
+      selector === ':popover-open' ? true : origMatches(selector),
+    );
+    const hidePopoverSpy = vi.fn();
+    (popover as HTMLElement & { hidePopover: () => void }).hidePopover = hidePopoverSpy;
+    const escSpy = vi.fn((e: Event) => {
+      if ((e as KeyboardEvent).key === 'Escape') e.preventDefault();
+    });
+    popover.addEventListener('keydown', escSpy);
+
+    expect(nav.dismissCurrent()).toBe(true);
+    expect(escSpy).toHaveBeenCalledTimes(1);
+    expect(hidePopoverSpy).not.toHaveBeenCalled();
 
     nav.destroy();
   });

@@ -22,6 +22,7 @@ import {
   detectCapabilities,
   type FlipController,
   type FlipDirectionGestureEvent,
+  getShadowHost,
   type MotionSample,
   type NavigationMode,
   type SensorSource,
@@ -35,7 +36,8 @@ type EnProgressBarEl = HTMLElement & { value: number; max: number };
 type EnSelectEl = HTMLElement & { value: string };
 type EnSliderEl = HTMLElement & { value: number };
 type EnSwitchEl = HTMLElement & { checked: boolean };
-type EnOverlayEl = HTMLElement & { open: boolean };
+type EnOverlayEl = HTMLElement & { open: boolean; hide?: (reason?: string) => string };
+type EnChangeDetail<T> = { previous: T; proposed: T; reason: string };
 type PinnedDockEl = HTMLElement & { showPopover?: () => void; hidePopover?: () => void };
 
 /**
@@ -1101,10 +1103,10 @@ function scheduleRebuildFromTuning(): void {
 for (const key of SLIDER_KEYS) {
   const el = document.getElementById(`tune-${key}`) as EnSliderEl | null;
   el?.addEventListener('en-change', (event) => {
-    const detail = (event as CustomEvent<{ value: number }>).detail;
-    const nextVal = typeof detail?.value === 'number' ? detail.value : Number(el.value);
+    if (event.defaultPrevented) return;
+    const detail = (event as CustomEvent<EnChangeDetail<number>>).detail;
+    const nextVal = typeof detail?.proposed === 'number' ? detail.proposed : Number(el.value);
     (tuning as unknown as Record<string, number | boolean | string>)[key] = nextVal;
-    el.value = nextVal;
     if (key !== 'drawerMagnitudeThreshold') {
       scheduleRebuildFromTuning();
     }
@@ -1115,10 +1117,10 @@ for (const key of SLIDER_KEYS) {
 for (const key of SWITCH_KEYS) {
   const el = document.getElementById(`tune-${key}`) as EnSwitchEl | null;
   el?.addEventListener('en-change', (event) => {
-    const detail = (event as CustomEvent<{ value: boolean }>).detail;
-    const nextVal = typeof detail?.value === 'boolean' ? detail.value : el.checked;
+    if (event.defaultPrevented) return;
+    const detail = (event as CustomEvent<EnChangeDetail<boolean>>).detail;
+    const nextVal = typeof detail?.proposed === 'boolean' ? detail.proposed : el.checked;
     (tuning as unknown as Record<string, number | boolean | string>)[key] = nextVal;
-    el.checked = nextVal;
     if (key !== 'scrollIntoView') {
       scheduleRebuildFromTuning();
     }
@@ -1126,10 +1128,10 @@ for (const key of SWITCH_KEYS) {
 }
 
 focusStrategySelect?.addEventListener('en-change', (event) => {
-  const detail = (event as CustomEvent<{ value: string }>).detail;
-  const nextVal = (detail?.value || focusStrategySelect.value) as 'attribute' | 'native-focus';
+  if (event.defaultPrevented) return;
+  const detail = (event as CustomEvent<EnChangeDetail<string>>).detail;
+  const nextVal = (detail?.proposed || focusStrategySelect.value) as 'attribute' | 'native-focus';
   tuning.focusStrategy = nextVal;
-  focusStrategySelect.value = nextVal;
   scheduleRebuildFromTuning();
 });
 
@@ -1221,9 +1223,9 @@ sourceToggleBtn?.addEventListener('click', async () => {
 });
 
 modeSelect?.addEventListener('en-change', (event) => {
-  const detail = (event as CustomEvent<{ value: string }>).detail;
-  const nextMode = (detail?.value || modeSelect.value) as NavigationMode;
-  modeSelect.value = nextMode;
+  if (event.defaultPrevented) return;
+  const detail = (event as CustomEvent<EnChangeDetail<string>>).detail;
+  const nextMode = (detail?.proposed || modeSelect.value) as NavigationMode;
   queueMicrotask(() => {
     void rebuildPreservingTarget(
       nextMode,
@@ -1234,9 +1236,9 @@ modeSelect?.addEventListener('en-change', (event) => {
 });
 
 clutchSelect?.addEventListener('en-change', (event) => {
-  const detail = (event as CustomEvent<{ value: string }>).detail;
-  const nextClutch = (detail?.value || clutchSelect.value) as ClutchMode;
-  clutchSelect.value = nextClutch;
+  if (event.defaultPrevented) return;
+  const detail = (event as CustomEvent<EnChangeDetail<string>>).detail;
+  const nextClutch = (detail?.proposed || clutchSelect.value) as ClutchMode;
   queueMicrotask(() => {
     void rebuildPreservingTarget(
       (modeSelect?.value as NavigationMode) || 'cycle',
@@ -1337,13 +1339,15 @@ clearLogBtn?.addEventListener('click', clearLogs);
 pinnedClearBtn?.addEventListener('click', clearLogs);
 
 pinModeSelect?.addEventListener('en-change', (event) => {
-  const detail = (event as CustomEvent<{ value: string }>).detail;
-  applyPinMode((detail?.value || pinModeSelect.value) as PinMode);
+  if (event.defaultPrevented) return;
+  const detail = (event as CustomEvent<EnChangeDetail<string>>).detail;
+  applyPinMode((detail?.proposed || pinModeSelect.value) as PinMode);
 });
 
 pinnedModeSelect?.addEventListener('en-change', (event) => {
-  const detail = (event as CustomEvent<{ value: string }>).detail;
-  applyPinMode((detail?.value || pinnedModeSelect.value) as PinMode);
+  if (event.defaultPrevented) return;
+  const detail = (event as CustomEvent<EnChangeDetail<string>>).detail;
+  applyPinMode((detail?.proposed || pinnedModeSelect.value) as PinMode);
 });
 
 // En Reve Overlay Controls & Ownership
@@ -1352,7 +1356,12 @@ function wireOverlayDismiss(overlay: EnOverlayEl | null, label: string): void {
   overlay.addEventListener('flip-command', (event) => {
     if (event.detail.command !== 'dismiss') return;
     event.preventDefault();
-    overlay.open = false;
+    let outcome = 'committed';
+    if (typeof overlay.hide === 'function') {
+      outcome = overlay.hide('close-request');
+    } else {
+      overlay.open = false;
+    }
     queueMicrotask(() => {
       controller?.refreshTargets();
       renderState();
@@ -1360,21 +1369,24 @@ function wireOverlayDismiss(overlay: EnOverlayEl | null, label: string): void {
     pushLog({
       kind: 'info',
       type: 'overlay-dismiss',
-      summary: `${label} dismissed via flip-up`,
-      expectedShort: '→ Closed ✓',
-      expectedDetail: `Expected: En Reve overlay ${label} handled flip-command "dismiss" by setting open = false.`,
-      outcomeStatus: 'ok',
-      raw: { overlay: label },
+      summary: `${label} dismiss (${outcome})`,
+      expectedShort: outcome === 'canceled' ? '→ Vetoed by en-change' : '→ Closed ✓',
+      expectedDetail:
+        outcome === 'canceled'
+          ? `Expected: En Reve overlay ${label} requested hide('close-request') and an en-change listener canceled dismissal.`
+          : `Expected: En Reve overlay ${label} handled flip-command "dismiss" via cancelable hide('close-request').`,
+      outcomeStatus: outcome === 'canceled' ? 'warn' : 'ok',
+      raw: { overlay: label, outcome },
     });
   });
 
   overlay.addEventListener('en-change', (event) => {
-    const detail = (event as CustomEvent<{ value: boolean }>).detail;
-    const isOpen = typeof detail?.value === 'boolean' ? detail.value : overlay.open;
-    overlay.open = isOpen;
+    if (event.defaultPrevented) return;
+    const detail = (event as CustomEvent<EnChangeDetail<boolean>>).detail;
+    const isOpen = typeof detail?.proposed === 'boolean' ? detail.proposed : overlay.open;
     queueMicrotask(() => {
       controller?.refreshTargets();
-      if (isOpen) {
+      if (isOpen && overlay.open) {
         raisePinnedDock();
         controller?.dispatch('next');
       }
@@ -1412,7 +1424,8 @@ dialogActionBtn?.addEventListener('click', () => {
 });
 
 demoPopover?.addEventListener('en-change', (event) => {
-  const detail = (event as CustomEvent<{ proposed?: boolean }>).detail;
+  if (event.defaultPrevented) return;
+  const detail = (event as CustomEvent<EnChangeDetail<boolean>>).detail;
   const next = Boolean(detail?.proposed);
   if (popoverLiveStatus) {
     popoverLiveStatus.textContent = next
@@ -1480,8 +1493,7 @@ function findEnSelect(target: EventTarget | null): EnSelectEl | null {
     if (node instanceof HTMLElement && node.tagName === 'EN-SELECT') {
       return node as EnSelectEl;
     }
-    const root = node.getRootNode();
-    node = node.parentNode ?? (root instanceof ShadowRoot ? root.host : null);
+    node = node.parentNode ?? getShadowHost(node);
   }
   return null;
 }
@@ -1495,16 +1507,17 @@ document.body.addEventListener('flip-activate', (event) => {
   if (options.length === 0) return;
 
   event.preventDefault();
+  const previous = host.value;
   const currentIdx = options.findIndex(
-    (opt) => (opt.getAttribute('value') ?? opt.value) === host.value,
+    (opt) => (opt.getAttribute('value') ?? opt.value) === previous,
   );
   const nextIdx = (currentIdx + 1) % options.length;
   const nextOpt = options[nextIdx];
   const nextVal = nextOpt?.getAttribute('value') ?? nextOpt?.value ?? '';
   host.value = nextVal;
   host.dispatchEvent(
-    new CustomEvent('en-change', {
-      detail: { value: nextVal, reason: 'keyboard' },
+    new CustomEvent<EnChangeDetail<string>>('en-change', {
+      detail: { previous, proposed: nextVal, reason: 'keyboard' },
       bubbles: true,
       composed: true,
     }),
@@ -1516,7 +1529,7 @@ document.body.addEventListener('flip-activate', (event) => {
     expectedShort: `→ Option ${nextIdx + 1}/${options.length} ✓`,
     expectedDetail: `Expected: App-level flip-activate handler prevented synthetic click() on <en-select> and looped to "${nextOpt?.textContent?.trim() ?? nextVal}" (${nextVal}).`,
     outcomeStatus: 'ok',
-    raw: { id: host.id || null, index: nextIdx, value: nextVal },
+    raw: { id: host.id || null, index: nextIdx, previous, proposed: nextVal },
   });
 });
 

@@ -178,6 +178,10 @@ export interface GestureThresholds {
   readonly peakCaptureWindowMs?: number;
   /** Refractory and rebound-lock window after a discrete flip in ms (default: 320) */
   readonly flipCooldownMs?: number;
+  /** Require an outbound flick followed by a return motion before emitting a flip (default: false) */
+  readonly requireReturn?: boolean;
+  /** Max window in ms after an outbound flip peak to detect the return motion (default: 360) */
+  readonly returnWindowMs?: number;
   /** Linear Z-acceleration spike floor in m/s^2 for back-tap (default: 5.5) */
   readonly backTapImpulseMps2?: number;
   /** Linear Z-acceleration ceiling in m/s^2 mapped to magnitude 1.0 (default: 15) */

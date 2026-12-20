@@ -19,6 +19,8 @@ interface ResolvedThresholds {
   readonly flipMaxAngleDeg: number;
   readonly peakCaptureWindowMs: number;
   readonly flipCooldownMs: number;
+  readonly requireReturn: boolean;
+  readonly returnWindowMs: number;
   readonly backTapImpulseMps2: number;
   readonly backTapMaxImpulseMps2: number;
   readonly backTapMaxRotationDegPerSec: number;
@@ -38,6 +40,8 @@ const DEFAULT_THRESHOLDS: ResolvedThresholds = {
   flipMaxAngleDeg: 50,
   peakCaptureWindowMs: 160,
   flipCooldownMs: 320,
+  requireReturn: false,
+  returnWindowMs: 360,
   backTapImpulseMps2: 5.5,
   backTapMaxImpulseMps2: 15,
   backTapMaxRotationDegPerSec: 45,
@@ -162,6 +166,14 @@ interface FlipCaptureState {
   angleDeg: number;
 }
 
+interface PendingReturnState {
+  readonly event: FlipDirectionGestureEvent;
+  readonly axis: 'roll' | 'pitch';
+  readonly returnSign: 1 | -1;
+  readonly expiresAt: number;
+  readonly returnThresholdDegPerSec: number;
+}
+
 function applyTiltDeadzone(angleDeg: number, deadzoneDeg: number, maxAngleDeg: number): number {
   const absAngle = Math.abs(angleDeg);
   if (absAngle <= deadzoneDeg) {
@@ -193,6 +205,8 @@ export function createGestureRecognizer(
     flipMaxAngleDeg: options?.flipMaxAngleDeg ?? DEFAULT_THRESHOLDS.flipMaxAngleDeg,
     peakCaptureWindowMs: options?.peakCaptureWindowMs ?? DEFAULT_THRESHOLDS.peakCaptureWindowMs,
     flipCooldownMs: options?.flipCooldownMs ?? DEFAULT_THRESHOLDS.flipCooldownMs,
+    requireReturn: options?.requireReturn ?? DEFAULT_THRESHOLDS.requireReturn,
+    returnWindowMs: options?.returnWindowMs ?? DEFAULT_THRESHOLDS.returnWindowMs,
     backTapImpulseMps2: options?.backTapImpulseMps2 ?? DEFAULT_THRESHOLDS.backTapImpulseMps2,
     backTapMaxImpulseMps2:
       options?.backTapMaxImpulseMps2 ?? DEFAULT_THRESHOLDS.backTapMaxImpulseMps2,
@@ -224,6 +238,7 @@ export function createGestureRecognizer(
 
   // Stroke capture & rebound-lock state
   let capture: FlipCaptureState | null = null;
+  let pendingReturn: PendingReturnState | null = null;
   let lastFlipTime: number | null = null;
   let lockedOppositeType: FlipDirectionGestureType | null = null;
   let neutralSince: number | null = null;
@@ -251,6 +266,17 @@ export function createGestureRecognizer(
   let lastTapTime: number | null = null;
   let previousTapTime: number | null = null;
 
+  function commitFlipEvent(
+    event: FlipDirectionGestureEvent,
+    emitTimestamp: number,
+  ): FlipDirectionGestureEvent {
+    lastFlipTime = emitTimestamp;
+    lockedOppositeType = oppositeFlip(event.type);
+    neutralSince = null;
+    neutralHoldSatisfied = false;
+    return event;
+  }
+
   function finalizeCapture(
     active: FlipCaptureState,
     endTimestamp: number,
@@ -267,12 +293,7 @@ export function createGestureRecognizer(
     const magnitude = clamp(0.5 * normVel + 0.5 * normAngle, 0, 1);
     const durationMs = Math.max(active.firstDtMs, endTimestamp - active.startTimestamp);
 
-    lastFlipTime = endTimestamp;
-    lockedOppositeType = oppositeFlip(active.type);
-    neutralSince = null;
-    neutralHoldSatisfied = false;
-
-    return {
+    const event: FlipDirectionGestureEvent = {
       kind: 'discrete',
       type: active.type,
       magnitude,
@@ -282,6 +303,50 @@ export function createGestureRecognizer(
       clutched,
       timestamp: endTimestamp,
     };
+
+    if (t.requireReturn) {
+      pendingReturn = {
+        event,
+        axis: active.axis,
+        returnSign: active.sign === 1 ? -1 : 1,
+        expiresAt: endTimestamp + t.returnWindowMs,
+        returnThresholdDegPerSec: Math.max(10, t.flipVelocityDegPerSec * 0.6),
+      };
+      return null;
+    }
+
+    return commitFlipEvent(event, endTimestamp);
+  }
+
+  function checkPendingReturn(
+    alpha: number,
+    beta: number,
+    timestamp: number,
+    events: FlipGestureEvent[],
+  ): boolean {
+    if (pendingReturn === null) {
+      return false;
+    }
+    if (timestamp > pendingReturn.expiresAt) {
+      pendingReturn = null;
+      return false;
+    }
+    const primaryRate = pendingReturn.axis === 'roll' ? beta : alpha;
+    if (primaryRate * pendingReturn.returnSign >= pendingReturn.returnThresholdDegPerSec) {
+      const orig = pendingReturn.event;
+      const startTs = orig.timestamp - orig.durationMs;
+      pendingReturn = null;
+      const confirmed = commitFlipEvent(
+        {
+          ...orig,
+          durationMs: Math.max(orig.durationMs, timestamp - startTs),
+          timestamp,
+        },
+        timestamp,
+      );
+      events.push(confirmed);
+    }
+    return true;
   }
 
   function updateReboundLock(alpha: number, beta: number, timestamp: number): void {
@@ -332,6 +397,10 @@ export function createGestureRecognizer(
 
     updateReboundLock(alpha, beta, timestamp);
 
+    if (checkPendingReturn(alpha, beta, timestamp, events)) {
+      return;
+    }
+
     if (capture !== null) {
       const primaryRate = capture.axis === 'roll' ? beta : alpha;
       const signedRate = primaryRate * capture.sign;
@@ -341,6 +410,9 @@ export function createGestureRecognizer(
         const finalized = finalizeCapture(capture, timestamp);
         if (finalized !== null) {
           events.push(finalized);
+        } else {
+          // If requireReturn queued a pendingReturn, test this reversal frame immediately
+          checkPendingReturn(alpha, beta, timestamp, events);
         }
         updateReboundLock(alpha, beta, timestamp);
         return;
@@ -747,6 +819,7 @@ export function createGestureRecognizer(
       prevMotionTimestamp = null;
       prevOrientationTimestamp = null;
       capture = null;
+      pendingReturn = null;
       lastFlipTime = null;
       lockedOppositeType = null;
       neutralSince = null;

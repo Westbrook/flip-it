@@ -21,9 +21,11 @@ import { createVirtualSensorSource } from '../src/testing.js';
  */
 class FlipSliderElement extends HTMLElement {
   private value = Number(this.getAttribute('value') ?? 50);
+  private scrubbing = false;
   private readonly rangeEl: HTMLInputElement;
   private readonly valueEl: HTMLElement;
   private readonly hintEl: HTMLElement;
+  private readonly modeEl: HTMLElement;
 
   constructor() {
     super();
@@ -42,17 +44,36 @@ class FlipSliderElement extends HTMLElement {
         .head {
           display: flex;
           justify-content: space-between;
+          align-items: center;
+          gap: 8px;
           font-size: 0.82rem;
           margin-bottom: 6px;
+        }
+        .mode-pill {
+          font-size: 0.68rem;
+          padding: 2px 7px;
+          border-radius: 999px;
+          border: 1px solid #334155;
+          color: #94a3b8;
+        }
+        .mode-pill[data-scrubbing="true"] {
+          color: #082f49;
+          background: #a78bfa;
+          border-color: #a78bfa;
+          font-weight: 600;
         }
         input[type="range"] {
           width: 100%;
           accent-color: #38bdf8;
         }
         input[data-flip-active="true"] {
-          outline: 3px solid #a78bfa;
+          outline: 3px solid #38bdf8;
           outline-offset: 4px;
           border-radius: 6px;
+        }
+        input[data-flip-active="true"][data-scrubbing="true"] {
+          outline-color: #a78bfa;
+          accent-color: #a78bfa;
         }
         small {
           display: block;
@@ -63,29 +84,42 @@ class FlipSliderElement extends HTMLElement {
       </style>
       <div class="wrap">
         <div class="head">
-          <span>Volume (Shadow DOM intercept)</span>
+          <span>Volume <span id="mode" class="mode-pill" data-scrubbing="false">Navigate</span></span>
           <strong id="val">${this.value}%</strong>
         </div>
         <input id="range" type="range" min="0" max="100" value="${this.value}" aria-label="Shadow volume slider" />
-        <small id="hint">Focus this slider and flip ←/→ to scrub by scalar magnitude (preventDefault claims command).</small>
+        <small id="hint">Flip ←/→ navigates past freely. Activate (flip ↓ / double-tap) to toggle scrub mode.</small>
       </div>
     `;
     const range = shadow.getElementById('range');
     const val = shadow.getElementById('val');
     const hint = shadow.getElementById('hint');
-    if (!(range instanceof HTMLInputElement) || !val || !hint) {
+    const mode = shadow.getElementById('mode');
+    if (!(range instanceof HTMLInputElement) || !val || !hint || !mode) {
       throw new Error('Failed to initialize FlipSliderElement');
     }
     this.rangeEl = range;
     this.valueEl = val;
     this.hintEl = hint;
+    this.modeEl = mode;
 
     this.rangeEl.addEventListener('input', () => {
       this.setValue(Number(this.rangeEl.value));
     });
 
+    this.rangeEl.addEventListener('flip-activate', (event) => {
+      event.preventDefault();
+      this.setScrubbing(!this.scrubbing);
+    });
+
     this.rangeEl.addEventListener('flip-command', (event) => {
+      if (!this.scrubbing) return;
       const { command, sourceGesture } = event.detail;
+      if (command === 'next-region') {
+        event.preventDefault();
+        this.setScrubbing(false);
+        return;
+      }
       if (command !== 'next' && command !== 'prev') return;
       event.preventDefault();
       const mag =
@@ -95,8 +129,25 @@ class FlipSliderElement extends HTMLElement {
       const step = Math.max(2, Math.round(mag * 30));
       const delta = command === 'next' ? step : -step;
       this.setValue(this.value + delta);
-      this.hintEl.textContent = `Claimed ${command} locally (Δ${delta > 0 ? '+' : ''}${delta}% from mag ${Math.round(mag * 100)}%)`;
+      this.hintEl.textContent = `Scrubbed ${delta > 0 ? '+' : ''}${delta}% (mag ${Math.round(mag * 100)}%). Activate or flip ↑ to exit.`;
     });
+
+    const observer = new MutationObserver(() => {
+      if (this.scrubbing && this.rangeEl.getAttribute('data-flip-active') !== 'true') {
+        this.setScrubbing(false);
+      }
+    });
+    observer.observe(this.rangeEl, { attributes: true, attributeFilter: ['data-flip-active'] });
+  }
+
+  private setScrubbing(next: boolean): void {
+    this.scrubbing = next;
+    this.rangeEl.dataset.scrubbing = String(next);
+    this.modeEl.dataset.scrubbing = String(next);
+    this.modeEl.textContent = next ? 'Scrubbing' : 'Navigate';
+    this.hintEl.textContent = next
+      ? 'Scrub mode ON: flip ←/→ to adjust volume. Activate or flip ↑ to exit.'
+      : 'Flip ←/→ navigates past freely. Activate (flip ↓ / double-tap) to toggle scrub mode.';
   }
 
   private setValue(next: number): void {
@@ -133,6 +184,8 @@ interface TuningState {
   flipMaxAngleDeg: number;
   peakCaptureWindowMs: number;
   flipCooldownMs: number;
+  requireReturn: boolean;
+  returnWindowMs: number;
   backTapImpulseMps2: number;
   backTapMaxImpulseMps2: number;
   backTapMaxRotationDegPerSec: number;
@@ -163,6 +216,8 @@ const DEFAULT_TUNING: TuningState = {
   flipMaxAngleDeg: 50,
   peakCaptureWindowMs: 160,
   flipCooldownMs: 320,
+  requireReturn: false,
+  returnWindowMs: 360,
   backTapImpulseMps2: 5.5,
   backTapMaxImpulseMps2: 15,
   backTapMaxRotationDegPerSec: 45,
@@ -183,7 +238,7 @@ const DEFAULT_TUNING: TuningState = {
   pauseOnHidden: true,
   dispatchDomEvents: true,
   preferGenericSensors: false,
-  drawerMagnitudeThreshold: 0.65,
+  drawerMagnitudeThreshold: 0.85,
 };
 
 const SLIDER_META: Array<{ key: keyof TuningState; format: (v: number) => string }> = [
@@ -193,6 +248,7 @@ const SLIDER_META: Array<{ key: keyof TuningState; format: (v: number) => string
   { key: 'flipMaxAngleDeg', format: (v) => `${v}°` },
   { key: 'peakCaptureWindowMs', format: (v) => `${v} ms` },
   { key: 'flipCooldownMs', format: (v) => `${v} ms` },
+  { key: 'returnWindowMs', format: (v) => `${v} ms` },
   { key: 'backTapImpulseMps2', format: (v) => `${v.toFixed(1)} m/s²` },
   { key: 'backTapMaxImpulseMps2', format: (v) => `${v.toFixed(1)} m/s²` },
   { key: 'backTapMaxRotationDegPerSec', format: (v) => `${v}°/s` },
@@ -275,28 +331,28 @@ interface EdgeDrawerEntry {
 
 const edgeDrawers: Record<FlipDirectionGestureType, EdgeDrawerEntry> = {
   'flip-left': {
-    id: 'drawer-left',
-    label: 'Left Drawer',
-    el: document.getElementById('drawer-left') as PopoverEl | null,
-    metaEl: document.getElementById('drawer-left-meta'),
-  },
-  'flip-right': {
     id: 'drawer-right',
     label: 'Right Drawer',
     el: document.getElementById('drawer-right') as PopoverEl | null,
     metaEl: document.getElementById('drawer-right-meta'),
   },
-  'flip-up': {
-    id: 'drawer-up',
-    label: 'Top Drawer',
-    el: document.getElementById('drawer-up') as PopoverEl | null,
-    metaEl: document.getElementById('drawer-up-meta'),
+  'flip-right': {
+    id: 'drawer-left',
+    label: 'Left Drawer',
+    el: document.getElementById('drawer-left') as PopoverEl | null,
+    metaEl: document.getElementById('drawer-left-meta'),
   },
-  'flip-down': {
+  'flip-up': {
     id: 'drawer-down',
     label: 'Bottom Drawer',
     el: document.getElementById('drawer-down') as PopoverEl | null,
     metaEl: document.getElementById('drawer-down-meta'),
+  },
+  'flip-down': {
+    id: 'drawer-up',
+    label: 'Top Drawer',
+    el: document.getElementById('drawer-up') as PopoverEl | null,
+    metaEl: document.getElementById('drawer-up-meta'),
   },
 };
 
@@ -556,6 +612,7 @@ function syncTuningUI(): void {
     const el = document.getElementById(id) as HTMLInputElement | null;
     if (el) el.checked = val;
   };
+  setCheck('tune-requireReturn', tuning.requireReturn);
   setCheck('tune-autoRecalibrateWhileClutched', tuning.autoRecalibrateWhileClutched);
   setCheck('tune-viewportOnly', tuning.viewportOnly);
   setCheck('tune-tiltScroll', tuning.tiltScroll);
@@ -714,6 +771,8 @@ function mountController(mode: NavigationMode, clutchMode: ClutchMode, virtual: 
       flipMaxAngleDeg: tuning.flipMaxAngleDeg,
       peakCaptureWindowMs: tuning.peakCaptureWindowMs,
       flipCooldownMs: tuning.flipCooldownMs,
+      requireReturn: tuning.requireReturn,
+      returnWindowMs: tuning.returnWindowMs,
       backTapImpulseMps2: tuning.backTapImpulseMps2,
       backTapMaxImpulseMps2: tuning.backTapMaxImpulseMps2,
       backTapMaxRotationDegPerSec: tuning.backTapMaxRotationDegPerSec,
@@ -1000,6 +1059,7 @@ for (const { key, format } of SLIDER_META) {
 }
 
 const checkboxBindings: Array<{ id: string; key: keyof TuningState }> = [
+  { id: 'tune-requireReturn', key: 'requireReturn' },
   { id: 'tune-autoRecalibrateWhileClutched', key: 'autoRecalibrateWhileClutched' },
   { id: 'tune-viewportOnly', key: 'viewportOnly' },
   { id: 'tune-tiltScroll', key: 'tiltScroll' },
@@ -1139,6 +1199,35 @@ for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-sim]')) {
     const magnitude = Number(btn.dataset.mag ?? 0.5);
     if (!gesture) return;
     virtualSource.simulateGesture(gesture, { magnitude });
+    if (
+      tuning.requireReturn &&
+      (gesture === 'flip-left' ||
+        gesture === 'flip-right' ||
+        gesture === 'flip-up' ||
+        gesture === 'flip-down')
+    ) {
+      const returnRate = Math.max(40, tuning.flipVelocityDegPerSec * 0.9);
+      const rotationRate =
+        gesture === 'flip-right'
+          ? { alpha: 0, beta: -returnRate, gamma: 0 }
+          : gesture === 'flip-left'
+            ? { alpha: 0, beta: returnRate, gamma: 0 }
+            : gesture === 'flip-down'
+              ? { alpha: -returnRate, beta: 0, gamma: 0 }
+              : { alpha: returnRate, beta: 0, gamma: 0 };
+      for (let i = 0; i < 3; i++) {
+        virtualSource.emitMotion({
+          rotationRate,
+          accelerationIncludingGravity: { x: 0, y: 9.8, z: 0 },
+          intervalMs: 16,
+        });
+      }
+      virtualSource.emitMotion({
+        rotationRate: { alpha: 0, beta: 0, gamma: 0 },
+        accelerationIncludingGravity: { x: 0, y: 9.8, z: 0 },
+        intervalMs: 16,
+      });
+    }
   });
 }
 
@@ -1281,6 +1370,32 @@ document.body.addEventListener('flip-command', (event) => {
       durationMs: gesture.durationMs,
     },
   });
+});
+
+document.body.addEventListener('flip-activate', (event) => {
+  const el = event.detail.target.element;
+  if (!(el instanceof HTMLSelectElement) || el.options.length === 0) {
+    return;
+  }
+  event.preventDefault();
+  for (let offset = 1; offset <= el.options.length; offset++) {
+    const idx = (el.selectedIndex + offset) % el.options.length;
+    const option = el.options[idx];
+    if (option && !option.disabled) {
+      el.selectedIndex = idx;
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+      pushLog({
+        kind: 'info',
+        type: 'select-cycle',
+        summary: `${el.id || 'select'} → "${option.text}"`,
+        expectedShort: `→ Option ${idx + 1}/${el.options.length} ✓`,
+        expectedDetail: `Expected: App-level flip-activate handler prevented synthetic click() on <select> and looped to option "${option.text}" (${option.value}).`,
+        outcomeStatus: 'ok',
+        raw: { id: el.id || null, index: idx, value: option.value, text: option.text },
+      });
+      break;
+    }
+  }
 });
 
 dialogCloseBtn?.addEventListener('click', () => {

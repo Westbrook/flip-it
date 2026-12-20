@@ -757,6 +757,14 @@
               <span class="slider-head"><span>flipCooldownMs</span><strong id="val-flipCooldownMs">320 ms</strong></span>
               <input id="tune-flipCooldownMs" type="range" min="100" max="800" step="10" value="320" />
             </label>
+            <label class="slider-field">
+              <span class="slider-head"><span>returnWindowMs</span><strong id="val-returnWindowMs">360 ms</strong></span>
+              <input id="tune-returnWindowMs" type="range" min="150" max="800" step="20" value="360" />
+            </label>
+            <label class="check-field">
+              <input id="tune-requireReturn" type="checkbox" />
+              requireReturn (flick + snap back)
+            </label>
           </div>
         </div>
 
@@ -865,8 +873,8 @@
           <h3>Demo App — Large-Flip Drawers</h3>
           <div class="tuning-grid">
             <label class="slider-field">
-              <span class="slider-head"><span>drawerMagnitudeThreshold</span><strong id="val-drawerMagnitudeThreshold">65%</strong></span>
-              <input id="tune-drawerMagnitudeThreshold" type="range" min="0.2" max="1" step="0.05" value="0.65" />
+              <span class="slider-head"><span>drawerMagnitudeThreshold</span><strong id="val-drawerMagnitudeThreshold">85%</strong></span>
+              <input id="tune-drawerMagnitudeThreshold" type="range" min="0.5" max="1" step="0.05" value="0.85" />
             </label>
           </div>
         </div>
@@ -964,13 +972,13 @@
       <h2 class="section-title">Desktop Simulator (flip-it/testing)</h2>
       <div class="sim-grid">
         <button type="button" data-sim="flip-left" data-mag="0.25">Small Flip ←</button>
-        <button type="button" data-sim="flip-left" data-mag="0.9">Large Flip ←</button>
+        <button type="button" data-sim="flip-left" data-mag="0.95">Large Flip ←</button>
         <button type="button" data-sim="flip-right" data-mag="0.25">Small Flip →</button>
-        <button type="button" data-sim="flip-right" data-mag="0.9">Large Flip →</button>
+        <button type="button" data-sim="flip-right" data-mag="0.95">Large Flip →</button>
         <button type="button" data-sim="flip-up" data-mag="0.25">Small Flip ↑</button>
-        <button type="button" data-sim="flip-up" data-mag="0.9">Large Flip ↑</button>
+        <button type="button" data-sim="flip-up" data-mag="0.95">Large Flip ↑</button>
         <button type="button" data-sim="flip-down" data-mag="0.25">Small Flip ↓</button>
-        <button type="button" data-sim="flip-down" data-mag="0.9">Large Flip ↓</button>
+        <button type="button" data-sim="flip-down" data-mag="0.95">Large Flip ↓</button>
         <button type="button" data-sim="back-tap" data-mag="0.5">Back Tap</button>
         <button type="button" data-sim="double-back-tap" data-mag="0.7">Double Back Tap</button>
       </div>
@@ -1047,7 +1055,7 @@
     <div id="drawer-left" class="edge-drawer edge-drawer-left" popover>
       <h2>← Left Drawer</h2>
       <p class="edge-drawer-desc">
-        Opened by a large <code>flip-left</code> gesture. Default <code>prev</code> navigation was canceled via <code>preventDefault()</code>.
+        Opened by a large <code>flip-right</code> gesture. Default <code>next</code> navigation was canceled via <code>preventDefault()</code>.
       </p>
       <p id="drawer-left-meta" class="edge-drawer-meta">Waiting for gesture…</p>
       <button type="button" popovertarget="drawer-left" popovertargetaction="hide">Dismiss</button>
@@ -1056,7 +1064,7 @@
     <div id="drawer-right" class="edge-drawer edge-drawer-right" popover>
       <h2>Right Drawer →</h2>
       <p class="edge-drawer-desc">
-        Opened by a large <code>flip-right</code> gesture. Default <code>next</code> navigation was canceled via <code>preventDefault()</code>.
+        Opened by a large <code>flip-left</code> gesture. Default <code>prev</code> navigation was canceled via <code>preventDefault()</code>.
       </p>
       <p id="drawer-right-meta" class="edge-drawer-meta">Waiting for gesture…</p>
       <button type="button" popovertarget="drawer-right" popovertargetaction="hide">Dismiss</button>
@@ -1065,7 +1073,7 @@
     <div id="drawer-up" class="edge-drawer edge-drawer-up" popover>
       <h2>↑ Top Drawer</h2>
       <p class="edge-drawer-desc">
-        Opened by a large <code>flip-up</code> gesture. Default <code>next-region</code> navigation was canceled via <code>preventDefault()</code>.
+        Opened by a large <code>flip-down</code> gesture. Default <code>activate</code> navigation was canceled via <code>preventDefault()</code>.
       </p>
       <p id="drawer-up-meta" class="edge-drawer-meta">Waiting for gesture…</p>
       <button type="button" popovertarget="drawer-up" popovertargetaction="hide">Dismiss</button>
@@ -1074,7 +1082,7 @@
     <div id="drawer-down" class="edge-drawer edge-drawer-down" popover>
       <h2>↓ Bottom Drawer</h2>
       <p class="edge-drawer-desc">
-        Opened by a large <code>flip-down</code> gesture. Default <code>activate</code> navigation was canceled via <code>preventDefault()</code>.
+        Opened by a large <code>flip-up</code> gesture. Default <code>next-region</code> navigation was canceled via <code>preventDefault()</code>.
       </p>
       <p id="drawer-down-meta" class="edge-drawer-meta">Waiting for gesture…</p>
       <button type="button" popovertarget="drawer-down" popovertargetaction="hide">Dismiss</button>

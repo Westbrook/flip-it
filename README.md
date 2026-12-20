@@ -123,6 +123,30 @@ class CarouselElement extends HTMLElement {
 }
 ```
 
+## Optional Pattern: Looping Native `<select>` on `activate`
+
+Because synthetic `click()` calls from sensor events cannot open native mobile `<select>` pickers without trusted touch activation, apps can intercept `flip-activate` and cycle options in a loop:
+
+```ts
+document.body.addEventListener('flip-activate', (event) => {
+  const el = event.detail.target.element;
+  if (!(el instanceof HTMLSelectElement) || el.options.length === 0) {
+    return;
+  }
+  event.preventDefault();
+  for (let offset = 1; offset <= el.options.length; offset++) {
+    const idx = (el.selectedIndex + offset) % el.options.length;
+    if (!el.options[idx]?.disabled) {
+      el.selectedIndex = idx;
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+      break;
+    }
+  }
+});
+```
+
+To require an outbound-and-return flick (reducing false positives at very soft thresholds), enable `gestures: { requireReturn: true, returnWindowMs: 360 }`.
+
 ## Headless DSP (`flip-it/headless`)
 
 Use the pure DSP recognizer without any DOM dependencies (Web Workers, Canvas/WebGL scenes, or custom runtimes):

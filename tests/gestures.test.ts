@@ -990,4 +990,97 @@ describe('createGestureRecognizer', () => {
       expect(afterDrift).toHaveLength(0);
     });
   });
+
+  describe('opt-in requireReturn', () => {
+    it('suppresses one-way outbound flicks when no return stroke occurs', () => {
+      const recognizer = createGestureRecognizer({
+        flipVelocityDegPerSec: 60,
+        flipMinAngleDeg: 3,
+        requireReturn: true,
+        returnWindowMs: 300,
+      });
+
+      const outbound = feedFlipPulse(recognizer, {
+        axis: 'beta',
+        rates: [120, 180, 180, 80, 0, 0, 0],
+        startTs: 0,
+        intervalMs: 20,
+      });
+      expect(outbound).toHaveLength(0);
+
+      // Idle past returnWindowMs -> still nothing emitted
+      const idle = feedFlipPulse(recognizer, {
+        axis: 'beta',
+        rates: [0, 0, 0, 0],
+        startTs: 200,
+        intervalMs: 100,
+      });
+      expect(idle).toHaveLength(0);
+    });
+
+    it('emits flip when followed by a return stroke within returnWindowMs and blocks opposite rebound', () => {
+      const recognizer = createGestureRecognizer({
+        flipVelocityDegPerSec: 60,
+        flipMinAngleDeg: 3,
+        requireReturn: true,
+        returnWindowMs: 300,
+      });
+
+      // Outbound right (+beta) followed by pause and return left (-beta)
+      const outbound = feedFlipPulse(recognizer, {
+        axis: 'beta',
+        rates: [120, 180, 180, 60, 0],
+        startTs: 0,
+        intervalMs: 20,
+      });
+      expect(outbound).toHaveLength(0);
+
+      const confirmed = feedFlipPulse(recognizer, {
+        axis: 'beta',
+        rates: [-80, -140, -120, 0],
+        startTs: 160,
+        intervalMs: 20,
+      });
+      expect(confirmed).toHaveLength(1);
+      expect(confirmed[0]?.type).toBe('flip-right');
+      expect(confirmed[0]?.durationMs).toBeGreaterThanOrEqual(160);
+    });
+
+    it('confirms immediately on a crisp sign reversal frame and ignores expired returns', () => {
+      const recognizer = createGestureRecognizer({
+        flipVelocityDegPerSec: 80,
+        flipMinAngleDeg: 3,
+        requireReturn: true,
+        returnWindowMs: 200,
+      });
+
+      const crisp = feedFlipPulse(recognizer, {
+        axis: 'alpha',
+        rates: [140, 200, 180, -120],
+        startTs: 0,
+        intervalMs: 20,
+      });
+      expect(crisp).toHaveLength(1);
+      expect(crisp[0]?.type).toBe('flip-down');
+
+      recognizer.reset();
+
+      // Outbound flick at t=0..60ms, return arrives at t=400ms (> 200ms window)
+      const out = feedFlipPulse(recognizer, {
+        axis: 'alpha',
+        rates: [-140, -200, -160, -40],
+        startTs: 0,
+        intervalMs: 20,
+      });
+      expect(out).toHaveLength(0);
+
+      const lateReturn = feedFlipPulse(recognizer, {
+        axis: 'alpha',
+        rates: [50, 0],
+        startTs: 400,
+        intervalMs: 20,
+      });
+      expect(lateReturn).toHaveLength(0);
+    });
+  });
 });

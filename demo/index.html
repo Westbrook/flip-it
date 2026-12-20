@@ -25,6 +25,12 @@
         box-sizing: border-box;
       }
 
+      html,
+      body {
+        overflow-x: clip;
+        max-width: 100%;
+      }
+
       body {
         margin: 0;
         padding: env(safe-area-inset-top, 12px) 12px calc(env(safe-area-inset-bottom, 16px) + 120px);
@@ -54,6 +60,7 @@
         border-radius: 14px;
         padding: 12px;
         margin-bottom: 12px;
+        max-width: 100%;
       }
 
       header {
@@ -162,6 +169,13 @@
         gap: 4px;
         font-size: 0.75rem;
         color: var(--muted);
+        min-width: 0;
+      }
+
+      .control-field select {
+        width: 100%;
+        min-width: 0;
+        max-width: 100%;
       }
 
       .tuning-details {
@@ -170,6 +184,8 @@
         border-radius: 12px;
         background: var(--bg);
         padding: 8px 10px;
+        overflow-x: hidden;
+        max-width: 100%;
       }
 
       .tuning-details > summary {
@@ -196,7 +212,7 @@
 
       .tuning-grid {
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
         gap: 10px;
       }
 
@@ -206,17 +222,27 @@
         gap: 3px;
         font-size: 0.74rem;
         color: var(--muted);
+        min-width: 0;
       }
 
       .slider-head {
         display: flex;
         justify-content: space-between;
+        align-items: baseline;
         gap: 6px;
+        min-width: 0;
+      }
+
+      .slider-head > span {
+        min-width: 0;
+        overflow-wrap: anywhere;
       }
 
       .slider-head strong {
         color: var(--text);
         font-variant-numeric: tabular-nums;
+        flex-shrink: 0;
+        white-space: nowrap;
       }
 
       .slider-field input[type='range'] {
@@ -232,11 +258,14 @@
         font-size: 0.78rem;
         color: var(--text);
         padding-top: 6px;
+        min-width: 0;
+        overflow-wrap: anywhere;
       }
 
       .check-field input[type='checkbox'] {
         width: 16px;
         height: 16px;
+        flex-shrink: 0;
         accent-color: var(--accent);
       }
 
@@ -631,7 +660,7 @@
           <div class="tuning-grid">
             <label class="slider-field">
               <span class="slider-head"><span>flipVelocityDegPerSec</span><strong id="val-flipVelocityDegPerSec">110°/s</strong></span>
-              <input id="tune-flipVelocityDegPerSec" type="range" min="50" max="250" step="5" value="110" />
+              <input id="tune-flipVelocityDegPerSec" type="range" min="20" max="250" step="5" value="110" />
             </label>
             <label class="slider-field">
               <span class="slider-head"><span>flipMaxVelocityDegPerSec</span><strong id="val-flipMaxVelocityDegPerSec">320°/s</strong></span>
@@ -639,7 +668,7 @@
             </label>
             <label class="slider-field">
               <span class="slider-head"><span>flipMinAngleDeg</span><strong id="val-flipMinAngleDeg">12°</strong></span>
-              <input id="tune-flipMinAngleDeg" type="range" min="4" max="35" step="1" value="12" />
+              <input id="tune-flipMinAngleDeg" type="range" min="2" max="35" step="1" value="12" />
             </label>
             <label class="slider-field">
               <span class="slider-head"><span>flipMaxAngleDeg</span><strong id="val-flipMaxAngleDeg">50°</strong></span>
@@ -661,7 +690,7 @@
           <div class="tuning-grid">
             <label class="slider-field">
               <span class="slider-head"><span>backTapImpulseMps2</span><strong id="val-backTapImpulseMps2">5.5 m/s²</strong></span>
-              <input id="tune-backTapImpulseMps2" type="range" min="2" max="12" step="0.5" value="5.5" />
+              <input id="tune-backTapImpulseMps2" type="range" min="1" max="12" step="0.5" value="5.5" />
             </label>
             <label class="slider-field">
               <span class="slider-head"><span>backTapMaxImpulseMps2</span><strong id="val-backTapMaxImpulseMps2">15.0 m/s²</strong></span>

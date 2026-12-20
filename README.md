@@ -155,8 +155,8 @@ Use the pure DSP recognizer without any DOM dependencies (Web Workers, Canvas/We
 import { createGestureRecognizer } from 'flip-it/headless';
 
 const recognizer = createGestureRecognizer({
-  flipVelocityDegPerSec: 110,
-  flipMinAngleDeg: 3,
+  flipVelocityDegPerSec: 80,
+  flipMinAngleDeg: 10,
   backTapImpulseMps2: 5.5,
 });
 

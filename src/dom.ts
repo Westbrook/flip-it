@@ -377,6 +377,7 @@ export function createDomNavigator(options?: NavigatorOptions): DomNavigator {
   let targets: readonly FlipTarget[] = [];
   let currentTarget: FlipTarget | null = null;
   let activeLayer: HTMLElement | null = null;
+  let pendingInitialTarget: HTMLElement | null = options?.initialTarget ?? null;
 
   const getRoot = (): HTMLElement | null => {
     if (options?.root) {
@@ -483,6 +484,12 @@ export function createDomNavigator(options?: NavigatorOptions): DomNavigator {
       } else {
         currentTarget.element.removeAttribute(ACTIVE_ATTR);
         currentTarget = null;
+      }
+    } else if (pendingInitialTarget) {
+      const match = targets.find((item) => item.element === pendingInitialTarget) ?? null;
+      pendingInitialTarget = null;
+      if (match) {
+        setActiveTarget(match);
       }
     }
 

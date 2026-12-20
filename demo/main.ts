@@ -207,12 +207,13 @@ interface TuningState {
   dispatchDomEvents: boolean;
   preferGenericSensors: boolean;
   drawerMagnitudeThreshold: number;
+  scrollIntoView: boolean;
 }
 
 const DEFAULT_TUNING: TuningState = {
-  flipVelocityDegPerSec: 110,
+  flipVelocityDegPerSec: 80,
   flipMaxVelocityDegPerSec: 320,
-  flipMinAngleDeg: 3,
+  flipMinAngleDeg: 10,
   flipMaxAngleDeg: 50,
   peakCaptureWindowMs: 160,
   flipCooldownMs: 320,
@@ -239,6 +240,7 @@ const DEFAULT_TUNING: TuningState = {
   dispatchDomEvents: true,
   preferGenericSensors: false,
   drawerMagnitudeThreshold: 0.85,
+  scrollIntoView: true,
 };
 
 const SLIDER_META: Array<{ key: keyof TuningState; format: (v: number) => string }> = [
@@ -620,6 +622,7 @@ function syncTuningUI(): void {
   setCheck('tune-pauseOnHidden', tuning.pauseOnHidden);
   setCheck('tune-dispatchDomEvents', tuning.dispatchDomEvents);
   setCheck('tune-preferGenericSensors', tuning.preferGenericSensors);
+  setCheck('tune-scrollIntoView', tuning.scrollIntoView);
 
   const focusSel = document.getElementById('tune-focusStrategy') as HTMLSelectElement | null;
   if (focusSel) focusSel.value = tuning.focusStrategy;
@@ -746,7 +749,12 @@ function tapSensorSource(inner: SensorSource): SensorSource {
   };
 }
 
-function mountController(mode: NavigationMode, clutchMode: ClutchMode, virtual: boolean): void {
+function mountController(
+  mode: NavigationMode,
+  clutchMode: ClutchMode,
+  virtual: boolean,
+  initialTarget?: HTMLElement,
+): void {
   controller?.destroy();
   clearScheduledRawTelemetry();
   useVirtual = virtual;
@@ -791,6 +799,7 @@ function mountController(mode: NavigationMode, clutchMode: ClutchMode, virtual: 
       focusStrategy: tuning.focusStrategy,
       scrollStepPx: tuning.scrollStepPx,
       tiltScroll: tuning.tiltScroll,
+      initialTarget,
     },
     watchdogTimeoutMs: virtual ? 0 : tuning.watchdogTimeoutMs,
     haptics: tuning.haptics,
@@ -1002,17 +1011,30 @@ function mountController(mode: NavigationMode, clutchMode: ClutchMode, virtual: 
   });
 
   controller.addEventListener('flip-targetchange', (e) => {
+    const next = e.detail.current;
+    if (tuning.scrollIntoView && next) {
+      try {
+        next.element.scrollIntoView({
+          block: 'nearest',
+          inline: 'nearest',
+          behavior: 'smooth',
+        });
+      } catch {
+        next.element.scrollIntoView();
+      }
+    }
     pushLog({
       kind: 'target',
       type: 'flip-targetchange',
-      summary: `${e.detail.previous?.label ?? 'none'} → ${e.detail.current?.label ?? 'none'}`,
-      expectedShort: e.detail.current ? `→ ${e.detail.current.regionId}` : '→ none',
-      expectedDetail: `Expected: Highlight ring (data-flip-active="true") moved from "${e.detail.previous?.label ?? 'none'}" to "${e.detail.current?.label ?? 'none'}".`,
+      summary: `${e.detail.previous?.label ?? 'none'} → ${next?.label ?? 'none'}`,
+      expectedShort: next ? `→ ${next.regionId}` : '→ none',
+      expectedDetail: `Expected: Highlight ring (data-flip-active="true") moved from "${e.detail.previous?.label ?? 'none'}" to "${next?.label ?? 'none'}"${tuning.scrollIntoView && next ? ' and scrolled into view' : ''}.`,
       outcomeStatus: 'info',
       raw: {
         previous: e.detail.previous?.label ?? null,
-        current: e.detail.current?.label ?? null,
-        regionId: e.detail.current?.regionId ?? null,
+        current: next?.label ?? null,
+        regionId: next?.regionId ?? null,
+        scrollIntoView: tuning.scrollIntoView,
       },
     });
     renderState();
@@ -1021,20 +1043,36 @@ function mountController(mode: NavigationMode, clutchMode: ClutchMode, virtual: 
   renderState();
 }
 
+function rebuildPreservingTarget(
+  mode: NavigationMode,
+  clutchMode: ClutchMode,
+  virtual: boolean,
+): Promise<void> {
+  const status = controller?.getState().status;
+  const wasActive = status === 'active' || status === 'degraded';
+  const prevTarget = controller?.getState().activeTarget?.element;
+  mountController(mode, clutchMode, virtual, prevTarget?.isConnected ? prevTarget : undefined);
+  if (wasActive && controller) {
+    return controller.start().then(() => {
+      renderState();
+    });
+  }
+  controller?.refreshTargets();
+  renderState();
+  return Promise.resolve();
+}
+
 function scheduleRebuildFromTuning(): void {
   if (rebuildTimer !== null) clearTimeout(rebuildTimer);
   rebuildTimer = setTimeout(async () => {
     rebuildTimer = null;
-    const wasActive =
-      controller?.getState().status === 'active' || controller?.getState().status === 'degraded';
-    mountController(
+    const status = controller?.getState().status;
+    const wasActive = status === 'active' || status === 'degraded';
+    await rebuildPreservingTarget(
       (modeSelect?.value as NavigationMode) ?? 'cycle',
       (clutchSelect?.value as ClutchMode) ?? 'optional',
       useVirtual,
     );
-    if (wasActive) {
-      await controller?.start();
-    }
     pushLog({
       kind: 'info',
       type: 'tuning',
@@ -1054,7 +1092,9 @@ for (const { key, format } of SLIDER_META) {
     const val = Number(input.value);
     (tuning as unknown as Record<string, number | boolean | string>)[key] = val;
     if (out) out.textContent = format(val);
-    scheduleRebuildFromTuning();
+    if (key !== 'drawerMagnitudeThreshold') {
+      scheduleRebuildFromTuning();
+    }
   });
 }
 
@@ -1076,6 +1116,13 @@ for (const { id, key } of checkboxBindings) {
     scheduleRebuildFromTuning();
   });
 }
+
+const scrollIntoViewCheckbox = document.getElementById(
+  'tune-scrollIntoView',
+) as HTMLInputElement | null;
+scrollIntoViewCheckbox?.addEventListener('change', () => {
+  tuning.scrollIntoView = scrollIntoViewCheckbox.checked;
+});
 
 const focusStrategySelect = document.getElementById(
   'tune-focusStrategy',
@@ -1172,24 +1219,26 @@ sourceToggleBtn?.addEventListener('click', async () => {
   }
 });
 
-modeSelect?.addEventListener('change', async () => {
-  const wasActive = controller?.getState().status === 'active';
-  mountController(
-    modeSelect.value as NavigationMode,
-    (clutchSelect?.value as ClutchMode) ?? 'optional',
-    useVirtual,
-  );
-  if (wasActive) await controller?.start();
+modeSelect?.addEventListener('change', () => {
+  const nextMode = modeSelect.value as NavigationMode;
+  queueMicrotask(() => {
+    void rebuildPreservingTarget(
+      nextMode,
+      (clutchSelect?.value as ClutchMode) ?? 'optional',
+      useVirtual,
+    );
+  });
 });
 
-clutchSelect?.addEventListener('change', async () => {
-  const wasActive = controller?.getState().status === 'active';
-  mountController(
-    (modeSelect?.value as NavigationMode) ?? 'cycle',
-    clutchSelect.value as ClutchMode,
-    useVirtual,
-  );
-  if (wasActive) await controller?.start();
+clutchSelect?.addEventListener('change', () => {
+  const nextClutch = clutchSelect.value as ClutchMode;
+  queueMicrotask(() => {
+    void rebuildPreservingTarget(
+      (modeSelect?.value as NavigationMode) ?? 'cycle',
+      nextClutch,
+      useVirtual,
+    );
+  });
 });
 
 for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-sim]')) {

@@ -31,6 +31,11 @@
         max-width: 100%;
       }
 
+      html {
+        scroll-padding-top: 16px;
+        scroll-padding-bottom: 140px;
+      }
+
       body {
         margin: 0;
         padding: env(safe-area-inset-top, 12px) 12px calc(env(safe-area-inset-bottom, 16px) + 120px);
@@ -47,6 +52,8 @@
         box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 28%, transparent);
         position: relative;
         z-index: 2;
+        scroll-margin-top: 16px;
+        scroll-margin-bottom: 140px;
       }
 
       header,
@@ -734,16 +741,16 @@
           <h3>Flip Gestures</h3>
           <div class="tuning-grid">
             <label class="slider-field">
-              <span class="slider-head"><span>flipVelocityDegPerSec</span><strong id="val-flipVelocityDegPerSec">110°/s</strong></span>
-              <input id="tune-flipVelocityDegPerSec" type="range" min="20" max="250" step="5" value="110" />
+              <span class="slider-head"><span>flipVelocityDegPerSec</span><strong id="val-flipVelocityDegPerSec">80°/s</strong></span>
+              <input id="tune-flipVelocityDegPerSec" type="range" min="20" max="250" step="5" value="80" />
             </label>
             <label class="slider-field">
               <span class="slider-head"><span>flipMaxVelocityDegPerSec</span><strong id="val-flipMaxVelocityDegPerSec">320°/s</strong></span>
               <input id="tune-flipMaxVelocityDegPerSec" type="range" min="180" max="600" step="10" value="320" />
             </label>
             <label class="slider-field">
-              <span class="slider-head"><span>flipMinAngleDeg</span><strong id="val-flipMinAngleDeg">3°</strong></span>
-              <input id="tune-flipMinAngleDeg" type="range" min="2" max="35" step="1" value="3" />
+              <span class="slider-head"><span>flipMinAngleDeg</span><strong id="val-flipMinAngleDeg">10°</strong></span>
+              <input id="tune-flipMinAngleDeg" type="range" min="2" max="35" step="1" value="10" />
             </label>
             <label class="slider-field">
               <span class="slider-head"><span>flipMaxAngleDeg</span><strong id="val-flipMaxAngleDeg">50°</strong></span>
@@ -870,11 +877,15 @@
         </div>
 
         <div class="tuning-group">
-          <h3>Demo App — Large-Flip Drawers</h3>
+          <h3>Demo App — Drawers &amp; Scrolling</h3>
           <div class="tuning-grid">
             <label class="slider-field">
               <span class="slider-head"><span>drawerMagnitudeThreshold</span><strong id="val-drawerMagnitudeThreshold">85%</strong></span>
               <input id="tune-drawerMagnitudeThreshold" type="range" min="0.5" max="1" step="0.05" value="0.85" />
+            </label>
+            <label class="check-field">
+              <input id="tune-scrollIntoView" type="checkbox" checked />
+              scrollIntoView on focus change
             </label>
           </div>
         </div>
@@ -965,6 +976,19 @@
       <div style="margin-top: 12px">
         <h3 class="section-title">Shadow DOM Local Intercept (&lt;flip-slider&gt;)</h3>
         <flip-slider id="shadow-slider" value="50"></flip-slider>
+      </div>
+
+      <div style="margin-top: 12px">
+        <h3 class="section-title">Native &lt;select&gt; Loop on Activate</h3>
+        <label class="control-field">
+          Sample Option (activate loops A → B → C → D → A)
+          <select id="demo-sample-select">
+            <option value="alpha" selected>Alpha</option>
+            <option value="beta">Beta</option>
+            <option value="gamma">Gamma</option>
+            <option value="delta">Delta</option>
+          </select>
+        </label>
       </div>
     </main>
 

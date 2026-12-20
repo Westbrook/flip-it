@@ -591,4 +591,27 @@ describe('createDomNavigator', () => {
     expect(() => ssrNav.scroll('down')).not.toThrow();
     expect(() => ssrNav.destroy()).not.toThrow();
   });
+
+  it('restores active focus onto initialTarget on first refresh only', () => {
+    document.body.innerHTML = `
+      <button id="first">First</button>
+      <select id="mode"><option>A</option><option>B</option></select>
+      <button id="third">Third</button>
+    `;
+    const modeEl = byId('mode');
+    const nav = createDomNavigator({ initialTarget: modeEl, viewportOnly: false });
+
+    nav.refresh();
+    expect(nav.getCurrent()?.element).toBe(modeEl);
+    expect(modeEl.getAttribute('data-flip-active')).toBe('true');
+
+    // Step away and confirm subsequent refresh does not pull focus back to initialTarget
+    const thirdEl = byId('third');
+    nav.step(1);
+    expect(nav.getCurrent()?.element).toBe(thirdEl);
+    nav.refresh();
+    expect(nav.getCurrent()?.element).toBe(thirdEl);
+
+    nav.destroy();
+  });
 });

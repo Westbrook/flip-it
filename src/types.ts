@@ -166,11 +166,11 @@ export interface FlipTarget {
 }
 
 export interface GestureThresholds {
-  /** Angular velocity floor in deg/s to register a flip (default: 110) */
+  /** Angular velocity floor in deg/s to register a flip (default: 80) */
   readonly flipVelocityDegPerSec?: number;
   /** Angular velocity ceiling in deg/s mapped to magnitude 1.0 (default: 320) */
   readonly flipMaxVelocityDegPerSec?: number;
-  /** Minimum integrated rotation angle in degrees to reject jitter (default: 3) */
+  /** Minimum integrated rotation angle in degrees to reject jitter (default: 10) */
   readonly flipMinAngleDeg?: number;
   /** Rotation angle in degrees mapped to magnitude 1.0 (default: 50) */
   readonly flipMaxAngleDeg?: number;
@@ -228,6 +228,8 @@ export interface NavigatorOptions {
   readonly scrollStepPx?: number;
   /** Enable continuous tilt-to-scroll in 'cycle' mode (default: false) */
   readonly tiltScroll?: boolean;
+  /** Optional element to restore active focus onto on the first target refresh */
+  readonly initialTarget?: HTMLElement;
 }
 
 export interface BrowserSensorSourceOptions {

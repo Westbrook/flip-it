@@ -312,6 +312,8 @@
         display: flex;
         flex-direction: column;
         gap: 8px;
+        min-width: 0;
+        contain: layout style;
       }
 
       .metric-row {
@@ -319,6 +321,7 @@
         flex-direction: column;
         gap: 3px;
         font-size: 0.78rem;
+        min-width: 0;
       }
 
       .metric-head {
@@ -327,13 +330,65 @@
         align-items: baseline;
         gap: 8px;
         color: var(--muted);
+        min-width: 0;
+        line-height: 1.3;
+        min-height: 1.3em;
+      }
+
+      .metric-head > span {
+        flex: 0 0 auto;
+        white-space: nowrap;
       }
 
       .metric-head strong {
         color: var(--text);
         font-variant-numeric: tabular-nums;
         white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
         text-align: right;
+        min-width: 0;
+      }
+
+      .raw-telemetry {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+        margin-top: 10px;
+        padding-top: 10px;
+        border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+        contain: layout style;
+      }
+
+      .raw-cell {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        padding: 6px 8px;
+        border-radius: 8px;
+        background: var(--bg);
+        border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+        min-width: 0;
+      }
+
+      .raw-label {
+        font-size: 0.68rem;
+        line-height: 1.25;
+        color: var(--muted);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .raw-value {
+        font-size: 0.76rem;
+        line-height: 1.3;
+        min-height: 1.3em;
+        color: var(--text);
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
       }
 
       .bar {
@@ -926,18 +981,24 @@
             <div class="metric-head"><span>Peak velocity</span><strong id="m-vel">0 deg/s</strong></div>
             <div class="bar"><span id="bar-vel"></span></div>
           </div>
-          <div class="metric-row">
-            <div class="metric-head"><span>Duration / Tilt</span><strong id="m-dur">0 ms · (0.00, 0.00)</strong></div>
-          </div>
-          <div class="metric-row">
-            <div class="metric-head"><span>Raw rotation (αX / βY / γZ)</span><strong id="m-raw-rot">—</strong></div>
-          </div>
-          <div class="metric-row">
-            <div class="metric-head"><span>Gravity (x / y / z)</span><strong id="m-raw-grav">—</strong></div>
-          </div>
-          <div class="metric-row">
-            <div class="metric-head"><span>Sample interval</span><strong id="m-raw-dt">—</strong></div>
-          </div>
+        </div>
+      </div>
+      <div class="raw-telemetry">
+        <div class="raw-cell">
+          <span class="raw-label">Duration / Tilt</span>
+          <strong class="raw-value" id="m-dur">0 ms · (0.00, 0.00)</strong>
+        </div>
+        <div class="raw-cell">
+          <span class="raw-label">Sample interval</span>
+          <strong class="raw-value" id="m-raw-dt">—</strong>
+        </div>
+        <div class="raw-cell">
+          <span class="raw-label">Raw rotation (αX / βY / γZ)</span>
+          <strong class="raw-value" id="m-raw-rot">—</strong>
+        </div>
+        <div class="raw-cell">
+          <span class="raw-label">Gravity (x / y / z)</span>
+          <strong class="raw-value" id="m-raw-grav">—</strong>
         </div>
       </div>
     </section>

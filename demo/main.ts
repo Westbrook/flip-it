@@ -1,10 +1,8 @@
 import '@en-reve/elements/define/accordion.js';
 import '@en-reve/elements/define/accordion-item.js';
-import '@en-reve/elements/define/alert.js';
 import '@en-reve/elements/define/badge.js';
 import '@en-reve/elements/define/button.js';
 import '@en-reve/elements/define/button-group.js';
-import '@en-reve/elements/define/card.js';
 import '@en-reve/elements/define/dialog.js';
 import '@en-reve/elements/define/drawer.js';
 import '@en-reve/elements/define/popover.js';
@@ -62,64 +60,67 @@ class FlipSliderElement extends HTMLElement {
           display: block;
         }
         .wrap {
-          background: var(--en-color-surface-subtle, #e7ecfa);
-          border: 2px solid var(--en-color-boundary, #0e1326);
-          border-radius: var(--en-radius-control, 4px);
-          box-shadow: 4px 4px 0 0 var(--en-color-boundary, #0e1326);
-          padding: 12px 14px;
+          background: var(--en-color-surface-subtle, #f3f5f9);
+          border: 1px solid var(--en-color-line, #d5dbe8);
+          border-radius: 0;
+          padding: 16px 18px;
+          transition: border-color 180ms cubic-bezier(0.23, 1, 0.32, 1), background-color 180ms cubic-bezier(0.23, 1, 0.32, 1);
         }
         .head {
           display: flex;
           justify-content: space-between;
           align-items: center;
-          gap: 8px;
-          font-size: 0.84rem;
-          font-weight: 700;
-          margin-bottom: 8px;
+          gap: 12px;
+          font-size: 0.875rem;
+          font-weight: 600;
+          margin-bottom: 10px;
         }
         .mode-pill {
           display: inline-block;
           font-family: var(--en-font-metadata-family, system-ui, sans-serif);
           font-size: 0.68rem;
           text-transform: uppercase;
-          letter-spacing: 0.05em;
-          padding: 2px 8px;
-          border-radius: 3px;
-          border: 2px solid var(--en-color-boundary, #0e1326);
+          letter-spacing: 0.06em;
+          padding: 2px 7px;
+          border-radius: 0;
+          border: 1px solid var(--en-color-line, #d5dbe8);
           background: var(--en-color-surface, #ffffff);
-          color: var(--en-color-text-muted, #3f4b6e);
+          color: var(--en-color-text-muted, #475569);
+          transition: background-color 180ms cubic-bezier(0.23, 1, 0.32, 1), color 180ms cubic-bezier(0.23, 1, 0.32, 1), border-color 180ms cubic-bezier(0.23, 1, 0.32, 1);
         }
         .mode-pill[data-scrubbing="true"] {
-          color: var(--en-color-on-brand, #ffffff);
-          background: var(--en-color-brand, #7c3aed);
+          color: var(--en-color-on-action, #ffffff);
+          background: var(--en-color-action, #1d4ed8);
+          border-color: var(--en-color-action, #1d4ed8);
         }
         input[type="range"] {
           width: 100%;
-          accent-color: var(--en-color-action, #2563eb);
+          accent-color: var(--en-color-action, #1d4ed8);
         }
         input[data-flip-active="true"] {
-          outline: 3px solid var(--en-color-focus, #7c3aed);
+          outline: 2px solid var(--en-color-focus, #1d4ed8);
           outline-offset: 4px;
-          border-radius: 4px;
         }
         input[data-flip-active="true"][data-scrubbing="true"] {
-          outline-color: var(--en-color-brand, #7c3aed);
-          accent-color: var(--en-color-brand, #7c3aed);
+          outline-color: var(--en-color-action, #1d4ed8);
         }
         small {
           display: block;
-          color: var(--en-color-text-muted, #3f4b6e);
-          font-size: 0.74rem;
-          margin-top: 6px;
+          color: var(--en-color-text-muted, #475569);
+          font-size: 0.75rem;
+          margin-top: 8px;
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .wrap, .mode-pill { transition: none; }
         }
       </style>
       <div class="wrap">
         <div class="head">
           <span>Volume <span id="mode" class="mode-pill" data-scrubbing="false">Navigate</span></span>
-          <strong id="val">${this.value}%</strong>
+          <strong id="val" style="font-variant-numeric: tabular-nums">${this.value}%</strong>
         </div>
         <input id="range" type="range" min="0" max="100" value="${this.value}" aria-label="Shadow volume slider" />
-        <small id="hint">Flip ←/→ navigates past freely. Activate (flip ↓ / double-tap) to toggle scrub mode.</small>
+        <small id="hint">Activate to toggle scrub mode.</small>
       </div>
     `;
     const range = shadow.getElementById('range');
@@ -244,9 +245,9 @@ interface TuningState {
 
 const DEFAULT_TUNING: TuningState = {
   flipVelocityDegPerSec: 80,
-  flipMaxVelocityDegPerSec: 320,
+  flipMaxVelocityDegPerSec: 420,
   flipMinAngleDeg: 10,
-  flipMaxAngleDeg: 50,
+  flipMaxAngleDeg: 65,
   peakCaptureWindowMs: 160,
   flipCooldownMs: 320,
   requireReturn: false,
@@ -272,7 +273,7 @@ const DEFAULT_TUNING: TuningState = {
   pauseOnHidden: true,
   dispatchDomEvents: true,
   preferGenericSensors: false,
-  drawerMagnitudeThreshold: 0.85,
+  drawerMagnitudeThreshold: 0.92,
   scrollIntoView: true,
 };
 
@@ -1248,20 +1249,65 @@ clutchSelect?.addEventListener('en-change', (event) => {
   });
 });
 
+let simClockMs = 1000;
+
+function emitScaledFlipBurst(gesture: DiscreteGestureType, targetMagnitude: number): void {
+  const dt = 16;
+  const peakVel =
+    tuning.flipVelocityDegPerSec +
+    targetMagnitude * Math.max(1, tuning.flipMaxVelocityDegPerSec - tuning.flipVelocityDegPerSec);
+  const targetAngle =
+    tuning.flipMinAngleDeg +
+    targetMagnitude * Math.max(1, tuning.flipMaxAngleDeg - tuning.flipMinAngleDeg);
+
+  // Advance past cooldown window
+  simClockMs += Math.max(450, tuning.flipCooldownMs + 100);
+  const frameCount = 10;
+  const neededVel = Math.max(peakVel, (targetAngle * 1000) / ((frameCount - 1) * dt));
+  const rateFor = (v: number) =>
+    gesture === 'flip-left'
+      ? { alpha: 0, beta: -v, gamma: 0 }
+      : gesture === 'flip-right'
+        ? { alpha: 0, beta: v, gamma: 0 }
+        : gesture === 'flip-up'
+          ? { alpha: -v, beta: 0, gamma: 0 }
+          : { alpha: v, beta: 0, gamma: 0 };
+
+  for (let i = 0; i < frameCount; i++) {
+    simClockMs += dt;
+    virtualSource.emitMotion({
+      rotationRate: rateFor(neededVel),
+      accelerationIncludingGravity: { x: 0, y: 9.8, z: 0 },
+      intervalMs: dt,
+      timestamp: simClockMs,
+    });
+  }
+  simClockMs += dt;
+  virtualSource.emitMotion({
+    rotationRate: { alpha: 0, beta: 0, gamma: 0 },
+    accelerationIncludingGravity: { x: 0, y: 9.8, z: 0 },
+    intervalMs: dt,
+    timestamp: simClockMs,
+  });
+}
+
 for (const btn of document.querySelectorAll<HTMLElement>('[data-sim]')) {
   btn.addEventListener('click', async () => {
     await ensureVirtualStarted();
     const gesture = btn.dataset.sim as DiscreteGestureType | undefined;
     const magnitude = Number(btn.dataset.mag ?? 0.5);
     if (!gesture) return;
-    virtualSource.simulateGesture(gesture, { magnitude });
-    if (
-      tuning.requireReturn &&
-      (gesture === 'flip-left' ||
-        gesture === 'flip-right' ||
-        gesture === 'flip-up' ||
-        gesture === 'flip-down')
-    ) {
+    const isFlip =
+      gesture === 'flip-left' ||
+      gesture === 'flip-right' ||
+      gesture === 'flip-up' ||
+      gesture === 'flip-down';
+    if (isFlip) {
+      emitScaledFlipBurst(gesture, magnitude);
+    } else {
+      virtualSource.simulateGesture(gesture, { magnitude });
+    }
+    if (tuning.requireReturn && isFlip) {
       const returnRate = Math.max(40, tuning.flipVelocityDegPerSec * 0.9);
       const rotationRate =
         gesture === 'flip-right'
@@ -1272,16 +1318,20 @@ for (const btn of document.querySelectorAll<HTMLElement>('[data-sim]')) {
               ? { alpha: -returnRate, beta: 0, gamma: 0 }
               : { alpha: returnRate, beta: 0, gamma: 0 };
       for (let i = 0; i < 3; i++) {
+        simClockMs += 16;
         virtualSource.emitMotion({
           rotationRate,
           accelerationIncludingGravity: { x: 0, y: 9.8, z: 0 },
           intervalMs: 16,
+          timestamp: simClockMs,
         });
       }
+      simClockMs += 16;
       virtualSource.emitMotion({
         rotationRate: { alpha: 0, beta: 0, gamma: 0 },
         accelerationIncludingGravity: { x: 0, y: 9.8, z: 0 },
         intervalMs: 16,
+        timestamp: simClockMs,
       });
     }
   });
@@ -1557,10 +1607,14 @@ mountController('cycle', 'optional', true);
 pushLog({
   kind: 'info',
   type: 'ready',
-  summary: 'Testbench ready (En Reve + flip-blocky theme)',
-  expectedShort: '→ Try Simulator or IMU',
+  summary: 'Ready — flip-arch theme',
+  expectedShort: '→ Use Sim or IMU',
   expectedDetail:
-    'Expected: Powered by En Reve design-system components with the compiled flip-blocky light/dark theme pair. Use Desktop Simulator buttons or Enable Motion on mobile.',
+    'Expected: En Reve UI with flip-arch sharp light/dark theme. Drawers require ≥ 92% flip.',
   outcomeStatus: 'info',
-  raw: { version: '0.1.0', theme: 'flip-blocky' },
+  raw: {
+    version: '0.1.0',
+    theme: 'flip-arch',
+    drawerMagnitudeThreshold: tuning.drawerMagnitudeThreshold,
+  },
 });

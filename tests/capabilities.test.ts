@@ -19,6 +19,7 @@ describe('detectCapabilities', () => {
       hasGenericSensors: false,
       requiresPermissionPrompt: false,
       hasVibration: false,
+      hasWakeLock: false,
     });
 
     expect(detectCapabilities(undefined)).toEqual({
@@ -29,6 +30,7 @@ describe('detectCapabilities', () => {
       hasGenericSensors: false,
       requiresPermissionPrompt: false,
       hasVibration: false,
+      hasWakeLock: false,
     });
   });
 
@@ -47,6 +49,7 @@ describe('detectCapabilities', () => {
       hasGenericSensors: false,
       requiresPermissionPrompt: false,
       hasVibration: true,
+      hasWakeLock: false,
     });
   });
 
@@ -61,6 +64,7 @@ describe('detectCapabilities', () => {
       hasGenericSensors: false,
       requiresPermissionPrompt: false,
       hasVibration: false,
+      hasWakeLock: false,
     });
   });
 
@@ -128,6 +132,20 @@ describe('detectCapabilities', () => {
       navigator: {},
     });
     expect(detectCapabilities(withoutVibrate).hasVibration).toBe(false);
+  });
+
+  it('detects navigator.wakeLock.request availability', () => {
+    const withWakeLock = createMockWindow({
+      isSecureContext: true,
+      navigator: { wakeLock: { request: async () => ({ release: async () => {} }) } },
+    });
+    expect(detectCapabilities(withWakeLock).hasWakeLock).toBe(true);
+
+    const withoutWakeLock = createMockWindow({
+      isSecureContext: true,
+      navigator: {},
+    });
+    expect(detectCapabilities(withoutWakeLock).hasWakeLock).toBe(false);
   });
 });
 

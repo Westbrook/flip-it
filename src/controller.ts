@@ -42,6 +42,18 @@ const DEFAULT_BINDINGS: Readonly<Record<DiscreteGestureType, DefaultFlipCommand 
 const TILT_SCROLL_THRESHOLD = 0.75;
 const TILT_SCROLL_INTERVAL_MS = 250;
 const DEFAULT_WATCHDOG_TIMEOUT_MS = 1500;
+const DEFAULT_WAKE_LOCK_TIMEOUT_MS = 30_000;
+
+interface WakeLockSentinelLike {
+  release(): Promise<void>;
+  addEventListener(type: 'release', listener: () => void, options?: { once?: boolean }): void;
+}
+
+interface NavigatorWithWakeLock {
+  readonly wakeLock?: {
+    request(type: 'screen'): Promise<WakeLockSentinelLike>;
+  };
+}
 
 export class FlipItController<TCommand extends string = DefaultFlipCommand>
   extends EventTarget
@@ -59,6 +71,8 @@ export class FlipItController<TCommand extends string = DefaultFlipCommand>
   readonly #pauseOnHidden: boolean;
   readonly #tiltScroll: boolean;
   readonly #clutchMode: ClutchMode;
+  readonly #wakeLockEnabled: boolean;
+  readonly #wakeLockTimeoutMs: number;
   readonly #bindings: Record<DiscreteGestureType, TCommand | null>;
   readonly #hasExplicitFlipUp: boolean;
   readonly #signal: AbortSignal | undefined;
@@ -70,6 +84,10 @@ export class FlipItController<TCommand extends string = DefaultFlipCommand>
   #wasDegradedGyro = false;
   #receivedSensorSample = false;
   #watchdogTimer: ReturnType<typeof setTimeout> | null = null;
+  #wakeLockSentinel: WakeLockSentinelLike | null = null;
+  #wakeLockRequesting = false;
+  #wakeLockGeneration = 0;
+  #wakeLockTimer: ReturnType<typeof setTimeout> | null = null;
   #lastAutoScrollAt = -Infinity;
   #autoPaused = false;
   #visibilityListenerAttached = false;
@@ -82,6 +100,7 @@ export class FlipItController<TCommand extends string = DefaultFlipCommand>
     }
     const isHidden = document.visibilityState === 'hidden' || document.hidden === true;
     if (isHidden) {
+      this.#releaseWakeLock();
       if (this.#status === 'active' || this.#status === 'degraded') {
         this.pause();
         this.#autoPaused = true;
@@ -150,6 +169,20 @@ export class FlipItController<TCommand extends string = DefaultFlipCommand>
     this.#pauseOnHidden = options?.pauseOnHidden ?? true;
     this.#tiltScroll = options?.navigator?.tiltScroll ?? false;
     this.#clutchMode = options?.clutch?.mode ?? 'optional';
+
+    const wakeLockOpt = options?.wakeLock;
+    if (wakeLockOpt === false) {
+      this.#wakeLockEnabled = false;
+      this.#wakeLockTimeoutMs = 0;
+    } else if (wakeLockOpt === undefined || wakeLockOpt === true) {
+      this.#wakeLockEnabled = true;
+      this.#wakeLockTimeoutMs = DEFAULT_WAKE_LOCK_TIMEOUT_MS;
+    } else {
+      const rawTimeout = wakeLockOpt.timeoutMs ?? DEFAULT_WAKE_LOCK_TIMEOUT_MS;
+      const timeoutMs = Number.isFinite(rawTimeout) ? Math.max(0, rawTimeout) : 0;
+      this.#wakeLockTimeoutMs = timeoutMs;
+      this.#wakeLockEnabled = (wakeLockOpt.enabled ?? true) && timeoutMs > 0;
+    }
 
     const userBindings = options?.bindings;
     this.#hasExplicitFlipUp =
@@ -244,6 +277,7 @@ export class FlipItController<TCommand extends string = DefaultFlipCommand>
     }
 
     this.#clearWatchdog();
+    this.#releaseWakeLock();
     this.#autoPaused = false;
     this.#source.stop();
     this.#recognizer.reset();
@@ -263,6 +297,7 @@ export class FlipItController<TCommand extends string = DefaultFlipCommand>
     }
 
     this.#clearWatchdog();
+    this.#releaseWakeLock();
     this.#autoPaused = false;
     this.#source.stop();
     this.#status = 'paused';
@@ -327,6 +362,7 @@ export class FlipItController<TCommand extends string = DefaultFlipCommand>
       activeRegionId: activeTarget?.regionId ?? null,
       targetCount: this.#targetCount,
       degradedGyro: this.#recognizer.isDegradedGyro(),
+      wakeLockActive: this.#wakeLockSentinel !== null,
     };
   }
 
@@ -336,6 +372,7 @@ export class FlipItController<TCommand extends string = DefaultFlipCommand>
     }
 
     this.#clearWatchdog();
+    this.#releaseWakeLock(false);
     this.#autoPaused = false;
     this.#source.stop();
 
@@ -449,6 +486,8 @@ export class FlipItController<TCommand extends string = DefaultFlipCommand>
       ) {
         return;
       }
+      this.#clearWatchdog();
+      this.#releaseWakeLock();
       this.#status = 'error';
       this.#triggerHaptic('error');
       this.#emitStateChange();
@@ -463,6 +502,98 @@ export class FlipItController<TCommand extends string = DefaultFlipCommand>
     if (this.#watchdogTimer !== null) {
       clearTimeout(this.#watchdogTimer);
       this.#watchdogTimer = null;
+    }
+  }
+
+  #clearWakeLockTimer(): void {
+    if (this.#wakeLockTimer !== null) {
+      clearTimeout(this.#wakeLockTimer);
+      this.#wakeLockTimer = null;
+    }
+  }
+
+  #touchWakeLock(): void {
+    if (!this.#wakeLockEnabled) {
+      return;
+    }
+    if (this.#status !== 'active' && this.#status !== 'degraded' && this.#status !== 'starting') {
+      return;
+    }
+    if (
+      typeof document !== 'undefined' &&
+      (document.visibilityState === 'hidden' || document.hidden === true)
+    ) {
+      return;
+    }
+    const nav =
+      typeof navigator !== 'undefined' ? (navigator as unknown as NavigatorWithWakeLock) : null;
+    if (typeof nav?.wakeLock?.request !== 'function') {
+      return;
+    }
+
+    this.#clearWakeLockTimer();
+    this.#wakeLockTimer = setTimeout(() => {
+      this.#wakeLockTimer = null;
+      this.#releaseWakeLock();
+    }, this.#wakeLockTimeoutMs);
+
+    if (this.#wakeLockSentinel || this.#wakeLockRequesting) {
+      return;
+    }
+
+    this.#wakeLockRequesting = true;
+    const gen = this.#wakeLockGeneration;
+    try {
+      const pending = nav.wakeLock.request('screen');
+      pending.then(
+        (sentinel) => {
+          this.#wakeLockRequesting = false;
+          if (
+            gen !== this.#wakeLockGeneration ||
+            this.#wakeLockTimer === null ||
+            (this.#status !== 'active' &&
+              this.#status !== 'degraded' &&
+              this.#status !== 'starting')
+          ) {
+            void sentinel.release().catch(() => {});
+            return;
+          }
+          this.#wakeLockSentinel = sentinel;
+          sentinel.addEventListener(
+            'release',
+            () => {
+              if (this.#wakeLockSentinel === sentinel) {
+                this.#wakeLockSentinel = null;
+                this.#clearWakeLockTimer();
+                if (this.#status !== 'destroyed') {
+                  this.#emitStateChange();
+                }
+              }
+            },
+            { once: true },
+          );
+          this.#emitStateChange();
+        },
+        () => {
+          this.#wakeLockRequesting = false;
+        },
+      );
+    } catch {
+      this.#wakeLockRequesting = false;
+    }
+  }
+
+  #releaseWakeLock(emitChange = true): void {
+    this.#wakeLockGeneration += 1;
+    this.#clearWakeLockTimer();
+    const sentinel = this.#wakeLockSentinel;
+    if (!sentinel) {
+      return;
+    }
+    this.#wakeLockSentinel = null;
+    void sentinel.release().catch(() => {});
+    if (emitChange && this.#status !== 'destroyed') {
+      this.#emitStateChange();
     }
   }
 
@@ -513,6 +644,7 @@ export class FlipItController<TCommand extends string = DefaultFlipCommand>
     this.#handedness = sample.handedness;
     this.#recognizer.setClutched(sample.active);
     if (!prevClutched && sample.active) {
+      this.#touchWakeLock();
       this.#emitRecalibrate('clutch', sample.timestamp);
     }
     this.#emitStateChange();
@@ -524,6 +656,7 @@ export class FlipItController<TCommand extends string = DefaultFlipCommand>
     }
 
     this.#clearWatchdog();
+    this.#releaseWakeLock();
     this.#status = 'error';
     this.#triggerHaptic('error');
     this.#emitStateChange();
@@ -542,6 +675,10 @@ export class FlipItController<TCommand extends string = DefaultFlipCommand>
       }
       if (this.#clutchMode === 'required' && !this.#clutched) {
         continue;
+      }
+
+      if (event.kind === 'discrete') {
+        this.#touchWakeLock();
       }
 
       const allowed = this.#dispatchGlobalEvent('flip-gesture', event, true);
@@ -569,6 +706,7 @@ export class FlipItController<TCommand extends string = DefaultFlipCommand>
   }
 
   #executeCommand(command: TCommand, sourceGesture: FlipGestureEvent | null): boolean {
+    this.#touchWakeLock();
     const previous = this.#navigator?.getCurrent() ?? null;
     const beforeLayer = this.#navigator?.getActiveLayer() ?? null;
     const commandDetail: FlipCommandDetail<TCommand> = {
@@ -675,6 +813,7 @@ export class FlipItController<TCommand extends string = DefaultFlipCommand>
         const previous = this.#navigator?.getCurrent() ?? null;
         const current = this.#navigator?.snapToTilt(event.tiltX, event.tiltY) ?? null;
         if (previous?.element !== current?.element) {
+          this.#touchWakeLock();
           this.#emitTargetChange(previous, current);
           this.#emitStateChange();
         }
@@ -691,6 +830,7 @@ export class FlipItController<TCommand extends string = DefaultFlipCommand>
         event.timestamp - this.#lastAutoScrollAt >= TILT_SCROLL_INTERVAL_MS
       ) {
         this.#lastAutoScrollAt = event.timestamp;
+        this.#touchWakeLock();
         this.#navigator?.scroll(event.tiltY > 0 ? 'down' : 'up');
       }
     }

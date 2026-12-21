@@ -245,6 +245,8 @@ interface TuningState {
   tiltScroll: boolean;
   haptics: boolean;
   pauseOnHidden: boolean;
+  wakeLock: boolean;
+  wakeLockTimeoutMs: number;
   dispatchDomEvents: boolean;
   preferGenericSensors: boolean;
   drawerMagnitudeThreshold: number;
@@ -279,6 +281,8 @@ const DEFAULT_TUNING: TuningState = {
   tiltScroll: false,
   haptics: true,
   pauseOnHidden: true,
+  wakeLock: true,
+  wakeLockTimeoutMs: 30_000,
   dispatchDomEvents: true,
   preferGenericSensors: false,
   drawerMagnitudeThreshold: 0.88,
@@ -306,6 +310,7 @@ const SLIDER_KEYS: Array<keyof TuningState> = [
   'holdDelayMs',
   'scrollStepPx',
   'watchdogTimeoutMs',
+  'wakeLockTimeoutMs',
   'drawerMagnitudeThreshold',
 ];
 
@@ -316,6 +321,7 @@ const SWITCH_KEYS: Array<keyof TuningState> = [
   'tiltScroll',
   'haptics',
   'pauseOnHidden',
+  'wakeLock',
   'dispatchDomEvents',
   'preferGenericSensors',
   'scrollIntoView',
@@ -327,6 +333,7 @@ const themeToggleBtn = document.getElementById('theme-toggle-btn') as EnToggleBu
 const badgeSecure = document.getElementById('badge-secure') as EnBadgeEl | null;
 const badgeMotion = document.getElementById('badge-motion') as EnBadgeEl | null;
 const badgePerm = document.getElementById('badge-perm') as EnBadgeEl | null;
+const badgeWakeLock = document.getElementById('badge-wakelock') as EnBadgeEl | null;
 const capabilityNotice = document.getElementById('capability-notice');
 const enableBtn = document.getElementById('enable-btn');
 const recalibrateBtn = document.getElementById('recalibrate-btn');
@@ -449,7 +456,7 @@ function animateOverlayOut(overlay: EnOverlayEl | null, kind: OverlayKind): void
   ) {
     delete overlay.dataset.closing;
     overlay.open = false;
-    queueMicrotask(() => {
+    void (overlay.updateComplete ?? Promise.resolve()).then(() => {
       controller?.refreshTargets();
       renderState();
     });
@@ -488,7 +495,7 @@ function animateOverlayOut(overlay: EnOverlayEl | null, kind: OverlayKind): void
       if (overlayAnims.get(overlay) === anim) overlayAnims.delete(overlay);
       delete overlay.dataset.closing;
       overlay.open = false;
-      queueMicrotask(() => {
+      void (overlay.updateComplete ?? Promise.resolve()).then(() => {
         controller?.refreshTargets();
         renderState();
       });
@@ -646,10 +653,12 @@ function openEdgeDrawer(direction: DirectionKey, gesture: FlipDirectionGestureEv
   }
   entry.el.open = true;
   animateOverlayIn(entry.el, 'drawer');
-  queueMicrotask(() => {
+  void (entry.el.updateComplete ?? Promise.resolve()).then(() => {
     controller?.refreshTargets();
     raisePinnedDock();
-    controller?.dispatch('next');
+    if (!controller?.getState().activeTarget) {
+      controller?.dispatch('next');
+    }
     renderState();
   });
 }
@@ -990,6 +999,13 @@ function renderState(): void {
   );
   const overlay = getActiveOverlayDescription();
   setBadge(badgeLayer, `layer: ${overlay ?? 'none'}`, overlay ? 'success' : 'neutral');
+  if (!caps.hasWakeLock) {
+    setBadge(badgeWakeLock, 'wake-lock: n/a', 'neutral');
+  } else if (s.wakeLockActive) {
+    setBadge(badgeWakeLock, 'wake-lock: active', 'accent');
+  } else {
+    setBadge(badgeWakeLock, 'wake-lock: off', 'neutral');
+  }
 }
 
 function flashRecalBadge(reason: 'manual' | 'auto' | 'clutch'): void {
@@ -1142,6 +1158,10 @@ function mountController(
     watchdogTimeoutMs: virtual ? 0 : tuning.watchdogTimeoutMs,
     haptics: tuning.haptics,
     pauseOnHidden: tuning.pauseOnHidden,
+    wakeLock: {
+      enabled: tuning.wakeLock,
+      timeoutMs: tuning.wakeLockTimeoutMs,
+    },
     dispatchDomEvents: tuning.dispatchDomEvents,
   });
 
@@ -1621,53 +1641,60 @@ function emitScaledFlipBurst(gesture: DiscreteGestureType, targetMagnitude: numb
   });
 }
 
+let simDispatching = false;
 for (const btn of document.querySelectorAll<HTMLElement>('[data-sim]')) {
   btn.addEventListener('click', async () => {
-    await ensureVirtualStarted();
-    const gesture = btn.dataset.sim as DiscreteGestureType | undefined;
-    const magnitude = Number(btn.dataset.mag ?? 0.5);
-    if (!gesture) return;
-    const isFlip =
-      gesture === 'flip-left' ||
-      gesture === 'flip-right' ||
-      gesture === 'flip-up' ||
-      gesture === 'flip-down';
-    if (isFlip) {
-      emitScaledFlipBurst(gesture, magnitude);
-    } else {
-      virtualSource.simulateGesture(gesture, { magnitude });
-    }
-    if (isFlip) {
-      if (tuning.requireReturn) {
-        const returnRate = Math.max(40, tuning.flipVelocityDegPerSec * 0.9);
-        const rotationRate =
-          gesture === 'flip-right'
-            ? { alpha: 0, beta: -returnRate, gamma: 0 }
-            : gesture === 'flip-left'
-              ? { alpha: 0, beta: returnRate, gamma: 0 }
-              : gesture === 'flip-down'
-                ? { alpha: -returnRate, beta: 0, gamma: 0 }
-                : { alpha: returnRate, beta: 0, gamma: 0 };
-        for (let i = 0; i < 3; i++) {
+    if (simDispatching) return;
+    simDispatching = true;
+    try {
+      await ensureVirtualStarted();
+      const gesture = btn.dataset.sim as DiscreteGestureType | undefined;
+      const magnitude = Number(btn.dataset.mag ?? 0.5);
+      if (!gesture) return;
+      const isFlip =
+        gesture === 'flip-left' ||
+        gesture === 'flip-right' ||
+        gesture === 'flip-up' ||
+        gesture === 'flip-down';
+      if (isFlip) {
+        emitScaledFlipBurst(gesture, magnitude);
+      } else {
+        virtualSource.simulateGesture(gesture, { magnitude });
+      }
+      if (isFlip) {
+        if (tuning.requireReturn) {
+          const returnRate = Math.max(40, tuning.flipVelocityDegPerSec * 0.9);
+          const rotationRate =
+            gesture === 'flip-right'
+              ? { alpha: 0, beta: -returnRate, gamma: 0 }
+              : gesture === 'flip-left'
+                ? { alpha: 0, beta: returnRate, gamma: 0 }
+                : gesture === 'flip-down'
+                  ? { alpha: -returnRate, beta: 0, gamma: 0 }
+                  : { alpha: returnRate, beta: 0, gamma: 0 };
+          for (let i = 0; i < 3; i++) {
+            simClockMs += 16;
+            virtualSource.emitMotion({
+              rotationRate,
+              accelerationIncludingGravity: { x: 0, y: 9.8, z: 0 },
+              intervalMs: 16,
+              timestamp: simClockMs,
+            });
+          }
+        }
+        // Always emit 5 neutral tail frames (80ms) to clear REBOUND_NEUTRAL_HOLD_MS (60ms)
+        for (let i = 0; i < 5; i++) {
           simClockMs += 16;
           virtualSource.emitMotion({
-            rotationRate,
+            rotationRate: { alpha: 0, beta: 0, gamma: 0 },
             accelerationIncludingGravity: { x: 0, y: 9.8, z: 0 },
             intervalMs: 16,
             timestamp: simClockMs,
           });
         }
       }
-      // Always emit 5 neutral tail frames (80ms) to clear REBOUND_NEUTRAL_HOLD_MS (60ms)
-      for (let i = 0; i < 5; i++) {
-        simClockMs += 16;
-        virtualSource.emitMotion({
-          rotationRate: { alpha: 0, beta: 0, gamma: 0 },
-          accelerationIncludingGravity: { x: 0, y: 9.8, z: 0 },
-          intervalMs: 16,
-          timestamp: simClockMs,
-        });
-      }
+    } finally {
+      simDispatching = false;
     }
   });
 }
@@ -1795,11 +1822,13 @@ function wireOverlayDismiss(overlay: EnOverlayEl | null, label: string, kind: Ov
       delete overlay.dataset.closing;
       animateOverlayIn(overlay, kind);
     }
-    queueMicrotask(() => {
+    void (overlay.updateComplete ?? Promise.resolve()).then(() => {
       controller?.refreshTargets();
       if (isOpening && overlay.open) {
         raisePinnedDock();
-        controller?.dispatch('next');
+        if (!controller?.getState().activeTarget) {
+          controller?.dispatch('next');
+        }
       }
       renderState();
     });
@@ -1821,10 +1850,12 @@ openDialogBtn?.addEventListener('click', () => {
   demoDialog.open = true;
   animateOverlayIn(demoDialog, 'dialog');
   if (dialogLiveStatus) dialogLiveStatus.textContent = 'Dialog open — try Flip ↑ (flick top away)';
-  raisePinnedDock();
-  queueMicrotask(() => {
+  void (demoDialog.updateComplete ?? Promise.resolve()).then(() => {
     controller?.refreshTargets();
-    controller?.dispatch('next');
+    raisePinnedDock();
+    if (!controller?.getState().activeTarget) {
+      controller?.dispatch('next');
+    }
     renderState();
   });
 });

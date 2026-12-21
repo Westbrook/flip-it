@@ -342,4 +342,54 @@ describe('flip-it end-to-end integration (unmocked)', () => {
 
     controller.destroy();
   });
+
+  it('restores pre-layer flip target over stale focusin on dialog close in attribute mode', async () => {
+    const root = document.createElement('div');
+    root.innerHTML = `
+      <button id="btn-1">One</button>
+      <button id="btn-2">Two</button>
+      <button id="btn-3">Three</button>
+      <dialog id="dlg">
+        <button id="dlg-btn">Inside</button>
+      </dialog>
+    `;
+    document.body.appendChild(root);
+
+    const btn1 = root.querySelector<HTMLButtonElement>('#btn-1') as HTMLButtonElement;
+    const btn2 = root.querySelector<HTMLButtonElement>('#btn-2') as HTMLButtonElement;
+    const btn3 = root.querySelector<HTMLButtonElement>('#btn-3') as HTMLButtonElement;
+    const dlg = root.querySelector<HTMLDialogElement>('#dlg') as HTMLDialogElement;
+
+    const source = createVirtualSensorSource();
+    const controller = createFlipIt({
+      source,
+      navigator: { root, focusStrategy: 'attribute', viewportOnly: false },
+      watchdogTimeoutMs: 0,
+    });
+    await controller.start();
+
+    // Browser focus sits on btn-1 while flip-it moves focus to btn-2
+    btn1.focus();
+    controller.dispatch('next'); // btn-2 (btn1.focus() already synced to btn-1)
+    expect(controller.getState().activeTarget?.element).toBe(btn2);
+
+    // Open dialog and step onto dlg-btn
+    dlg.setAttribute('open', '');
+    controller.refreshTargets();
+    controller.dispatch('next');
+    expect(controller.getState().activeTarget?.element.id).toBe('dlg-btn');
+
+    // Close dialog while browser fires synchronous focusin on stale btn-1
+    dlg.removeAttribute('open');
+    btn1.dispatchEvent(new FocusEvent('focusin', { bubbles: true, composed: true }));
+    expect(controller.getState().activeTarget?.element).toBe(btn2);
+    expect(btn2.getAttribute('data-flip-active')).toBe('true');
+
+    // Subsequent user focusin after close moves focus normally
+    btn3.dispatchEvent(new FocusEvent('focusin', { bubbles: true, composed: true }));
+    expect(controller.getState().activeTarget?.element).toBe(btn3);
+    expect(btn3.getAttribute('data-flip-active')).toBe('true');
+
+    controller.destroy();
+  });
 });

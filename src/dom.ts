@@ -518,7 +518,8 @@ export function createDomNavigator(options?: NavigatorOptions): DomNavigator {
   let currentTarget: FlipTarget | null = null;
   let activeHosts: HTMLElement[] = [];
   let activeLayer: HTMLElement | null = null;
-  let lastPreLayerTarget: HTMLElement | null = null;
+  let layerStack: Array<{ readonly layer: HTMLElement; readonly preTarget: HTMLElement | null }> =
+    [];
   let pendingInitialTarget: HTMLElement | null = options?.initialTarget ?? null;
 
   const clearActiveHosts = (): void => {
@@ -601,7 +602,7 @@ export function createDomNavigator(options?: NavigatorOptions): DomNavigator {
     const root = getRoot();
     if (!root) {
       activeLayer = null;
-      lastPreLayerTarget = null;
+      layerStack = [];
       setActiveTarget(null);
       targets = [];
       return targets;
@@ -611,7 +612,7 @@ export function createDomNavigator(options?: NavigatorOptions): DomNavigator {
     const win = getWindow(doc);
     if (isSubtreeSkipped(root, win)) {
       activeLayer = null;
-      lastPreLayerTarget = null;
+      layerStack = [];
       setActiveTarget(null);
       targets = [];
       return targets;
@@ -619,8 +620,23 @@ export function createDomNavigator(options?: NavigatorOptions): DomNavigator {
 
     const prevLayer = activeLayer;
     const topLayer = findTopmostLayer(root, win);
-    if (prevLayer === null && topLayer !== null && currentTarget !== null) {
-      lastPreLayerTarget = currentTarget.element;
+    let exitedLayer = false;
+    let restoredPreLayerTarget: HTMLElement | null = null;
+    if (topLayer !== prevLayer) {
+      if (topLayer === null) {
+        exitedLayer = prevLayer !== null;
+        restoredPreLayerTarget = layerStack[0]?.preTarget ?? null;
+        layerStack = [];
+      } else {
+        const existingIdx = layerStack.findIndex((entry) => entry.layer === topLayer);
+        if (existingIdx !== -1) {
+          exitedLayer = true;
+          restoredPreLayerTarget = layerStack[existingIdx + 1]?.preTarget ?? null;
+          layerStack = layerStack.slice(0, existingIdx + 1);
+        } else {
+          layerStack.push({ layer: topLayer, preTarget: currentTarget?.element ?? null });
+        }
+      }
     }
     activeLayer = topLayer;
     const scanContainer = topLayer ?? root;
@@ -658,24 +674,24 @@ export function createDomNavigator(options?: NavigatorOptions): DomNavigator {
 
     targets = sortTargetsVisually(collected);
 
-    const exitedLayer = prevLayer !== null && topLayer === null;
     if (currentTarget) {
       const preserved = targets.find((item) => item.element === currentTarget?.element) ?? null;
       if (preserved) {
         currentTarget = preserved;
         preserved.element.setAttribute(ACTIVE_ATTR, 'true');
       } else {
-        const deepActive = getDeepActiveElement(doc);
-        const activeMatch = deepActive
-          ? (targets.find((item) => item.element === deepActive) ?? null)
-          : null;
         const preLayerMatch =
-          !activeMatch && exitedLayer && lastPreLayerTarget
-            ? (targets.find((item) => item.element === lastPreLayerTarget) ?? null)
+          exitedLayer && restoredPreLayerTarget
+            ? (targets.find((item) => item.element === restoredPreLayerTarget) ?? null)
             : null;
-        const fallback = activeMatch ?? preLayerMatch;
+        const deepActive = getDeepActiveElement(doc);
+        const activeMatch =
+          !preLayerMatch && deepActive
+            ? (targets.find((item) => item.element === deepActive) ?? null)
+            : null;
+        const fallback = preLayerMatch ?? activeMatch;
         if (fallback) {
-          setActiveTarget(fallback, false);
+          setActiveTarget(fallback, preLayerMatch !== null && focusStrategy === 'native-focus');
         } else {
           currentTarget.element.removeAttribute(ACTIVE_ATTR);
           clearActiveHosts();
@@ -689,29 +705,32 @@ export function createDomNavigator(options?: NavigatorOptions): DomNavigator {
         setActiveTarget(match, false);
       }
     } else if (exitedLayer) {
-      const deepActive = getDeepActiveElement(doc);
-      const activeMatch = deepActive
-        ? (targets.find((item) => item.element === deepActive) ?? null)
+      const preLayerMatch = restoredPreLayerTarget
+        ? (targets.find((item) => item.element === restoredPreLayerTarget) ?? null)
         : null;
-      const preLayerMatch =
-        !activeMatch && lastPreLayerTarget
-          ? (targets.find((item) => item.element === lastPreLayerTarget) ?? null)
+      const deepActive = getDeepActiveElement(doc);
+      const activeMatch =
+        !preLayerMatch && deepActive
+          ? (targets.find((item) => item.element === deepActive) ?? null)
           : null;
-      const fallback = activeMatch ?? preLayerMatch;
+      const fallback = preLayerMatch ?? activeMatch;
       if (fallback) {
-        setActiveTarget(fallback, false);
+        setActiveTarget(fallback, preLayerMatch !== null && focusStrategy === 'native-focus');
       }
-    }
-
-    if (exitedLayer) {
-      lastPreLayerTarget = null;
     }
 
     return targets;
   };
 
   const syncToElement = (el: HTMLElement): FlipTarget | null => {
+    const prevLayer = activeLayer;
+    const prevDepth = layerStack.length;
     ensureLayerSync();
+    const exitedAnyLayer =
+      prevLayer !== null && (activeLayer === null || layerStack.length < prevDepth);
+    if (exitedAnyLayer && currentTarget !== null && currentTarget.element !== el) {
+      return currentTarget;
+    }
     let match = targets.find((item) => item.element === el) ?? null;
     if (!match) {
       refresh();
@@ -965,7 +984,7 @@ export function createDomNavigator(options?: NavigatorOptions): DomNavigator {
     }
     clearActiveHosts();
     activeLayer = null;
-    lastPreLayerTarget = null;
+    layerStack = [];
     targets = [];
   };
 

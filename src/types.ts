@@ -59,6 +59,7 @@ export interface SensorCapabilities {
   readonly hasGenericSensors: boolean;
   readonly requiresPermissionPrompt: boolean;
   readonly hasVibration: boolean;
+  readonly hasWakeLock: boolean;
 }
 
 export type FlipErrorCode =
@@ -241,6 +242,13 @@ export interface BrowserSensorSourceOptions {
   readonly preferGenericSensors?: boolean;
 }
 
+export interface WakeLockOptions {
+  /** Enable activity-debounced Screen Wake Lock during navigation (default: true) */
+  readonly enabled?: boolean;
+  /** Idle duration in ms after the last gesture/command before releasing the wake lock (default: 30000) */
+  readonly timeoutMs?: number;
+}
+
 export interface FlipItOptions<TCommand extends string = DefaultFlipCommand> {
   readonly source?: SensorSource;
   readonly gestures?: GestureThresholds;
@@ -258,6 +266,8 @@ export interface FlipItOptions<TCommand extends string = DefaultFlipCommand> {
   readonly haptics?: boolean;
   /** Auto-pause sensors when document becomes hidden (default: true) */
   readonly pauseOnHidden?: boolean;
+  /** Activity-debounced Screen Wake Lock (default: true with 30000ms timeout) */
+  readonly wakeLock?: boolean | WakeLockOptions;
   readonly signal?: AbortSignal;
 }
 
@@ -269,6 +279,7 @@ export interface FlipState {
   readonly activeRegionId: string | null;
   readonly targetCount: number;
   readonly degradedGyro: boolean;
+  readonly wakeLockActive: boolean;
 }
 
 export interface FlipCommandDetail<TCommand extends string = DefaultFlipCommand> {

@@ -76,6 +76,15 @@ To avoid getting stranded off-center as your grip shifts, `flip-it` continuously
 
 Add `data-flip-ignore` to floating HUDs, debug drawers, or pinned toasts so DOM scanning and top-layer modal detection skip them completely.
 
+## Screen Wake Lock (Activity-Debounced)
+
+To keep the screen awake during hands-free navigation (similar to touch input), `flip-it` progressively requests a Screen Wake Lock on discrete gestures, commands, clutch engagement, and active tilt navigation, then releases it after an idle debounce window:
+
+- `wakeLock` (default `true`, or `{ enabled: true, timeoutMs: 30000 }`): pass `false` to disable.
+- `controller.getState().wakeLockActive`: reports whether a lock is currently held.
+- `detectCapabilities().hasWakeLock`: checks `navigator.wakeLock.request` availability.
+- Releases automatically on inactivity, `pause()`, `stop()`, `destroy()`, errors, or when the page becomes hidden.
+
 ## Scalar Flip Data
 
 Discrete flip events expose physical stroke telemetry (`magnitude`, `angleDeg`, `peakVelocityDegPerSec`, `durationMs`), allowing consumers to distinguish gentle flicks from assertive ones:

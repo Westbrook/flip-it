@@ -615,41 +615,76 @@ describe('createDomNavigator', () => {
     nav.destroy();
   });
 
-  it('restores visible focus to pre-layer target or document.activeElement when closing a dialog', () => {
+  it('restores visible focus to pre-layer target first, falls back to activeElement, and unwinds nested layers', () => {
     document.body.innerHTML = `
       <button id="opener">Open</button>
       <button id="other">Other</button>
-      <dialog id="modal">
-        <button id="close">Close</button>
+      <dialog id="modal-1">
+        <button id="m1-btn">Modal 1</button>
+      </dialog>
+      <dialog id="modal-2">
+        <button id="m2-btn">Modal 2</button>
       </dialog>
     `;
     const opener = byId('opener');
     const other = byId('other');
-    const modal = document.getElementById('modal') as HTMLDialogElement;
-    const closeBtn = byId('close');
+    const modal1 = document.getElementById('modal-1') as HTMLDialogElement;
+    const modal2 = document.getElementById('modal-2') as HTMLDialogElement;
+    const m1Btn = byId('m1-btn');
+    const m2Btn = byId('m2-btn');
     const nav = createDomNavigator({ viewportOnly: false });
 
     nav.refresh();
     nav.step(1); // opener
     expect(nav.getCurrent()?.element).toBe(opener);
 
-    // Open modal and move focus inside it
-    modal.setAttribute('open', '');
+    // Open modal-1 and move focus inside it
+    modal1.setAttribute('open', '');
     nav.refresh();
     nav.step(1);
-    expect(nav.getCurrent()?.element).toBe(closeBtn);
+    expect(nav.getCurrent()?.element).toBe(m1Btn);
 
-    // Close modal -> restores opener (pre-layer target)
-    modal.removeAttribute('open');
+    // Close modal-1 while document.activeElement is on stale `other` -> still restores pre-layer `opener`
+    modal1.removeAttribute('open');
+    other.focus();
     nav.refresh();
     expect(nav.getCurrent()?.element).toBe(opener);
     expect(opener.getAttribute('data-flip-active')).toBe('true');
 
-    // Open modal again, close it while document.activeElement is on `other` -> prefers activeElement
-    modal.setAttribute('open', '');
+    // syncToElement during layer exit must not let synchronous focusin hijack restored pre-layer target
+    modal1.setAttribute('open', '');
     nav.refresh();
     nav.step(1);
-    modal.removeAttribute('open');
+    expect(nav.getCurrent()?.element).toBe(m1Btn);
+    modal1.removeAttribute('open');
+    nav.syncToElement?.(other);
+    expect(nav.getCurrent()?.element).toBe(opener);
+    // Subsequent user focusin after close moves focus normally
+    nav.syncToElement?.(other);
+    expect(nav.getCurrent()?.element).toBe(other);
+
+    // Nested dialogs restore each parent layer's pre-layer target
+    nav.syncToElement?.(opener);
+    modal1.setAttribute('open', '');
+    nav.refresh();
+    nav.step(1); // m1Btn
+    modal2.setAttribute('open', '');
+    nav.refresh();
+    nav.step(1); // m2Btn
+    expect(nav.getCurrent()?.element).toBe(m2Btn);
+    modal2.removeAttribute('open');
+    nav.refresh();
+    expect(nav.getCurrent()?.element).toBe(m1Btn);
+    modal1.removeAttribute('open');
+    nav.refresh();
+    expect(nav.getCurrent()?.element).toBe(opener);
+
+    // When pre-layer target is disconnected before close, fall back to document.activeElement
+    modal1.setAttribute('open', '');
+    nav.refresh();
+    nav.step(1);
+    opener.remove();
+    modal1.removeAttribute('open');
     other.focus();
     nav.refresh();
     expect(nav.getCurrent()?.element).toBe(other);

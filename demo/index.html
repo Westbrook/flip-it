@@ -130,6 +130,10 @@
         --en-dialog-exit-duration: 0ms;
       }
 
+      en-drawer {
+        --en-color-scrim: transparent;
+      }
+
       en-popover {
         --en-overlay-radius: 0px;
         --en-popup-enter-duration: 0ms;
@@ -227,7 +231,7 @@
       .header-inner {
         width: 100%;
         height: 52px;
-        padding: 0 clamp(14px, 3vw, 28px) 0 0;
+        padding: 0;
         display: flex;
         align-items: stretch;
         justify-content: space-between;
@@ -286,10 +290,31 @@
 
       .header-actions {
         display: flex;
-        align-items: center;
+        align-items: stretch;
         flex-wrap: nowrap;
         flex-shrink: 0;
-        gap: 8px;
+        gap: 12px;
+      }
+
+      #theme-toggle-btn {
+        align-self: center;
+      }
+
+      #corner-menu {
+        display: flex;
+        align-self: stretch;
+        --en-button-radius: 0px;
+        --en-button-shadow: none;
+      }
+
+      #corner-menu::part(control) {
+        height: 100%;
+        min-block-size: 100%;
+        border-radius: 0;
+        border-top: 0;
+        border-right: 0;
+        border-bottom: 0;
+        padding-inline: 18px;
       }
 
       @media (max-width: 520px) {
@@ -1040,6 +1065,7 @@
             <en-badge id="badge-hand" variant="neutral" size="small">hand: unknown</en-badge>
             <en-badge id="badge-layer" variant="neutral" size="small">layer: none</en-badge>
             <en-badge id="badge-target" variant="neutral" size="small">target: none</en-badge>
+            <en-badge id="badge-wakelock" variant="neutral" size="small">wake-lock: off</en-badge>
             <en-badge id="badge-build" variant="neutral" size="small">build: dev</en-badge>
           </div>
           <p id="capability-notice" class="capability-notice" role="status" hidden></p>
@@ -1094,7 +1120,7 @@
             </div>
           </div>
 
-          <div>
+          <div data-flip-ignore>
             <div class="section-head">
               <h2 class="section-title">Simulator</h2>
               <p id="drawer-threshold-note" class="section-note">Drawers require ≥ 88% flip</p>
@@ -1253,6 +1279,7 @@
                     <en-slider id="tune-holdDelayMs" label="clutch.holdDelayMs (ms)" min="0" max="500" step="10" value="140" show-value></en-slider>
                     <en-slider id="tune-scrollStepPx" label="navigator.scrollStepPx (px)" min="60" max="600" step="20" value="240" show-value></en-slider>
                     <en-slider id="tune-watchdogTimeoutMs" label="watchdogTimeoutMs (ms)" min="0" max="5000" step="100" value="1500" show-value></en-slider>
+                    <en-slider id="tune-wakeLockTimeoutMs" label="wakeLockTimeoutMs (ms)" min="5000" max="120000" step="5000" value="30000" show-value></en-slider>
                     <en-segmented-control id="tune-focusStrategy" label="focusStrategy" value="attribute">
                       <en-segmented-item value="attribute">Attribute</en-segmented-item>
                       <en-segmented-item value="native-focus">Native</en-segmented-item>
@@ -1262,6 +1289,7 @@
                     <en-switch id="tune-scrollIntoView" label="scrollIntoView" checked></en-switch>
                     <en-switch id="tune-haptics" label="haptics" checked></en-switch>
                     <en-switch id="tune-pauseOnHidden" label="pauseOnHidden" checked></en-switch>
+                    <en-switch id="tune-wakeLock" label="wakeLock" checked></en-switch>
                     <en-switch id="tune-dispatchDomEvents" label="dispatchDomEvents" checked></en-switch>
                     <en-switch id="tune-preferGenericSensors" label="preferGenericSensors"></en-switch>
                   </div>

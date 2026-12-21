@@ -1194,4 +1194,182 @@ describe('FlipItController', () => {
 
     controller.destroy();
   });
+
+  it('acquires debounced Screen Wake Lock on activity and releases after idle timeout', async () => {
+    vi.useFakeTimers();
+    const origWakeLock = (navigator as unknown as { wakeLock?: unknown }).wakeLock;
+    const releaseMock = vi.fn(async () => {});
+    const releaseListeners: Array<() => void> = [];
+    const sentinel = {
+      release: releaseMock,
+      addEventListener: vi.fn((type: string, cb: () => void) => {
+        if (type === 'release') releaseListeners.push(cb);
+      }),
+    };
+    const requestMock = vi.fn(async () => sentinel);
+    Object.defineProperty(navigator, 'wakeLock', {
+      configurable: true,
+      value: { request: requestMock },
+    });
+
+    try {
+      const source = createMockSensorSource();
+      const controller = createFlipIt({
+        source,
+        wakeLock: { enabled: true, timeoutMs: 5000 },
+        watchdogTimeoutMs: 0,
+      });
+      await controller.start();
+
+      // Raw motion frames without a gesture do NOT acquire a lock
+      recognizerControl.motionHandler = () => [];
+      source.emitMotion();
+      await Promise.resolve();
+      expect(requestMock).not.toHaveBeenCalled();
+      expect(controller.getState().wakeLockActive).toBe(false);
+
+      // Dispatching a command acquires the lock
+      controller.dispatch('next');
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(requestMock).toHaveBeenCalledTimes(1);
+      expect(requestMock).toHaveBeenCalledWith('screen');
+      expect(controller.getState().wakeLockActive).toBe(true);
+
+      // Activity resets the debounce timer
+      vi.advanceTimersByTime(3000);
+      recognizerControl.motionHandler = () => [makeFlipEvent('flip-right')];
+      source.emitMotion();
+      vi.advanceTimersByTime(3000);
+      expect(releaseMock).not.toHaveBeenCalled();
+      expect(controller.getState().wakeLockActive).toBe(true);
+
+      // Idle past timeout releases the lock
+      vi.advanceTimersByTime(2000);
+      expect(releaseMock).toHaveBeenCalledTimes(1);
+      expect(controller.getState().wakeLockActive).toBe(false);
+
+      // External release event clears wakeLockActive
+      controller.dispatch('next');
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(controller.getState().wakeLockActive).toBe(true);
+      releaseListeners.at(-1)?.();
+      expect(controller.getState().wakeLockActive).toBe(false);
+
+      controller.destroy();
+    } finally {
+      Object.defineProperty(navigator, 'wakeLock', {
+        configurable: true,
+        value: origWakeLock,
+      });
+      vi.useRealTimers();
+    }
+  });
+
+  it('releases Screen Wake Lock on pause, stop, hidden, destroy, and late resolution without leaking', async () => {
+    vi.useFakeTimers();
+    const origWakeLock = (navigator as unknown as { wakeLock?: unknown }).wakeLock;
+    const origVisibility = Object.getOwnPropertyDescriptor(document, 'visibilityState');
+
+    const deferred: {
+      resolve?: (s: { release: () => Promise<void>; addEventListener: () => void }) => void;
+    } = {};
+    const releaseMock = vi.fn(async () => {});
+    const sentinel = {
+      release: releaseMock,
+      addEventListener: vi.fn(),
+    };
+    const requestMock = vi
+      .fn()
+      .mockResolvedValueOnce(sentinel)
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            deferred.resolve = resolve;
+          }),
+      );
+    Object.defineProperty(navigator, 'wakeLock', {
+      configurable: true,
+      value: { request: requestMock },
+    });
+
+    try {
+      const source = createMockSensorSource();
+      const controller = createFlipIt({
+        source,
+        wakeLock: true,
+        watchdogTimeoutMs: 0,
+      });
+      await controller.start();
+
+      // Acquire and pause -> release
+      controller.dispatch('next');
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(controller.getState().wakeLockActive).toBe(true);
+      controller.pause();
+      expect(releaseMock).toHaveBeenCalledTimes(1);
+      expect(controller.getState().wakeLockActive).toBe(false);
+
+      // Resume and start a pending request, then stop BEFORE it resolves -> late sentinel released
+      controller.resume();
+      controller.dispatch('next');
+      controller.stop();
+      deferred.resolve?.(sentinel);
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(releaseMock).toHaveBeenCalledTimes(2);
+      expect(controller.getState().wakeLockActive).toBe(false);
+
+      // Rejected request fails silently with no flip-error
+      const errors: string[] = [];
+      controller.addEventListener('flip-error', (e) => errors.push(e.detail.code));
+      requestMock.mockRejectedValueOnce(new Error('Battery saver active'));
+      await controller.start();
+      controller.dispatch('next');
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(errors).toEqual([]);
+      expect(controller.getState().wakeLockActive).toBe(false);
+
+      // wakeLock: false never calls request()
+      requestMock.mockClear();
+      const disabledCtrl = createFlipIt({
+        source: createMockSensorSource(),
+        wakeLock: false,
+        watchdogTimeoutMs: 0,
+      });
+      await disabledCtrl.start();
+      disabledCtrl.dispatch('next');
+      await Promise.resolve();
+      expect(requestMock).not.toHaveBeenCalled();
+
+      // visibilityState hidden releases wake lock
+      requestMock.mockResolvedValueOnce(sentinel);
+      controller.dispatch('next');
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(controller.getState().wakeLockActive).toBe(true);
+      Object.defineProperty(document, 'visibilityState', {
+        configurable: true,
+        value: 'hidden',
+      });
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(releaseMock).toHaveBeenCalledTimes(3);
+      expect(controller.getState().wakeLockActive).toBe(false);
+
+      controller.destroy();
+      disabledCtrl.destroy();
+    } finally {
+      Object.defineProperty(navigator, 'wakeLock', {
+        configurable: true,
+        value: origWakeLock,
+      });
+      if (origVisibility) {
+        Object.defineProperty(document, 'visibilityState', origVisibility);
+      }
+      vi.useRealTimers();
+    }
+  });
 });

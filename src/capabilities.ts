@@ -12,6 +12,7 @@ interface DeviceOrientationConstructorLike {
 
 interface NavigatorWithVibrateLike {
   readonly vibrate?: unknown;
+  readonly wakeLock?: { readonly request?: unknown };
 }
 
 interface WindowLike {
@@ -52,6 +53,7 @@ export function detectCapabilities(win?: Window): SensorCapabilities {
       hasGenericSensors: false,
       requiresPermissionPrompt: false,
       hasVibration: false,
+      hasWakeLock: false,
     };
   }
 
@@ -71,6 +73,7 @@ export function detectCapabilities(win?: Window): SensorCapabilities {
       typeof winLike.DeviceMotionEvent?.requestPermission === 'function' ||
       typeof winLike.DeviceOrientationEvent?.requestPermission === 'function',
     hasVibration: typeof winLike.navigator?.vibrate === 'function',
+    hasWakeLock: typeof winLike.navigator?.wakeLock?.request === 'function',
   };
 }
 

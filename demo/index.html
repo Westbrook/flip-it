@@ -81,6 +81,11 @@
         scroll-margin-bottom: var(--scroll-inset-bottom, 40px);
       }
 
+      :is(en-dialog, en-drawer, en-popover)[data-flip-active-within='true']::part(close) {
+        outline: 2px solid var(--en-color-focus);
+        outline-offset: 2px;
+      }
+
       /* Sharp En Reve component overrides */
       en-button,
       en-toggle-button {
@@ -138,6 +143,18 @@
         --en-overlay-radius: 0px;
         --en-popup-enter-duration: 0ms;
         --en-popup-exit-duration: 0ms;
+      }
+
+      #demo-dialog::part(surface) {
+        inline-size: min(440px, calc(100dvw - 32px));
+      }
+
+      #calibration-dialog::part(surface) {
+        inline-size: min(460px, calc(100dvw - 32px));
+      }
+
+      #demo-popover::part(surface) {
+        inline-size: min(300px, calc(100dvw - 32px));
       }
 
       @keyframes log-slide-in {
@@ -615,6 +632,7 @@
 
       .cal-instruction {
         margin: 0;
+        min-height: 2.9em;
         font-size: 0.9rem;
         line-height: 1.45;
         color: var(--en-color-text);
@@ -623,8 +641,10 @@
       .cal-samples {
         display: flex;
         flex-wrap: wrap;
+        align-content: flex-start;
         gap: 6px;
-        min-height: 28px;
+        height: 80px;
+        overflow-y: auto;
       }
 
       .cal-sample-chip {
@@ -642,10 +662,11 @@
         grid-template-columns: repeat(2, minmax(0, 1fr));
         border-top: 1px solid var(--en-color-line);
         border-left: 1px solid var(--en-color-line);
+        transition: opacity 180ms var(--ease-out);
       }
 
-      .cal-summary[hidden] {
-        display: none;
+      .cal-summary[data-pending='true'] {
+        opacity: 0.45;
       }
 
       .cal-summary-cell {
@@ -663,6 +684,13 @@
         flex-direction: row;
         align-items: center;
         justify-content: space-between;
+        gap: 8px;
+        flex-wrap: nowrap;
+      }
+
+      #cal-res-quality {
+        flex-shrink: 0;
+        white-space: nowrap;
       }
 
       .cal-summary-label {
@@ -1055,15 +1083,25 @@
 
       .overlay-live {
         margin: 12px 0 0;
+        height: 2.9em;
+        line-height: 1.45;
+        overflow: hidden;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
         font-family: var(--en-font-data-family);
         font-size: 0.78rem;
+        font-variant-numeric: tabular-nums;
         color: var(--en-color-text-muted);
       }
 
       .drawer-meta {
         margin: 0;
+        min-height: 2.8em;
+        line-height: 1.4;
         font-family: var(--en-font-data-family);
         font-size: 0.78rem;
+        font-variant-numeric: tabular-nums;
         padding: 10px 12px;
         background: var(--en-color-surface-subtle);
         border: 1px solid var(--en-color-line);
@@ -1451,7 +1489,7 @@
         <en-progress-bar id="cal-progress" label="Calibration progress" max="5" value="0"></en-progress-bar>
         <p id="cal-instruction" class="cal-instruction">Perform 3 comfortable light wrist flips (any direction).</p>
         <div id="cal-samples" class="cal-samples" aria-live="polite"></div>
-        <div id="cal-summary" class="cal-summary" hidden>
+        <div id="cal-summary" class="cal-summary" data-pending="true">
           <div class="cal-summary-cell">
             <span class="cal-summary-label">Light floor</span>
             <strong class="cal-summary-value" id="cal-res-floor">—</strong>
@@ -1465,7 +1503,7 @@
               <span class="cal-summary-label">Drawer threshold</span>
               <strong class="cal-summary-value" id="cal-res-drawer" style="display: block">—</strong>
             </div>
-            <en-badge id="cal-res-quality" variant="success" size="small">Good</en-badge>
+            <en-badge id="cal-res-quality" variant="neutral" size="small">Pending</en-badge>
           </div>
         </div>
       </div>

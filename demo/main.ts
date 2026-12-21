@@ -1153,7 +1153,7 @@ function renderCalibrationUI(progress: CalibrationProgress): void {
   if (calSummary) {
     if (progress.result) {
       const res = progress.result;
-      calSummary.hidden = false;
+      delete calSummary.dataset.pending;
       if (calResFloor) {
         calResFloor.textContent = `${res.thresholds.flipVelocityDegPerSec}°/s · ${res.thresholds.flipMinAngleDeg}°`;
       }
@@ -1169,7 +1169,14 @@ function renderCalibrationUI(progress: CalibrationProgress): void {
         calResQuality.variant = res.separationQuality === 'good' ? 'success' : 'warning';
       }
     } else {
-      calSummary.hidden = true;
+      calSummary.dataset.pending = 'true';
+      if (calResFloor) calResFloor.textContent = '—';
+      if (calResCeil) calResCeil.textContent = '—';
+      if (calResDrawer) calResDrawer.textContent = '—';
+      if (calResQuality) {
+        calResQuality.textContent = 'Pending';
+        calResQuality.variant = 'neutral';
+      }
     }
   }
 }

@@ -31,6 +31,7 @@ export function triggerHaptic(pattern: 'step' | 'activate' | 'error'): void {
 interface TargetEntry {
   readonly target: FlipTarget;
   readonly domIndex: number;
+  readonly pinnedRoot: Element | null;
 }
 
 function getOwnerDocument(root: HTMLElement | null): Document | null {
@@ -86,7 +87,15 @@ function getComputedStyleSafe(el: Element, win: Window | null): CSSStyleDeclarat
   }
 }
 
-function isSubtreeSkipped(el: Element, win: Window | null): boolean {
+function isPinnedPosition(style: CSSStyleDeclaration | null): boolean {
+  if (!style) {
+    return false;
+  }
+  const pos = style.position;
+  return pos === 'sticky' || pos === 'fixed' || pos === '-webkit-sticky';
+}
+
+function isSubtreeSkippedWithoutStyle(el: Element, win: Window | null): boolean {
   if (el.hasAttribute('data-flip-ignore')) {
     return true;
   }
@@ -105,7 +114,18 @@ function isSubtreeSkipped(el: Element, win: Window | null): boolean {
   if (el.hasAttribute('popover') && !isPopoverOpen(el)) {
     return true;
   }
-  const style = getComputedStyleSafe(el, win);
+  return false;
+}
+
+function isSubtreeSkipped(
+  el: Element,
+  win: Window | null,
+  computedStyle?: CSSStyleDeclaration | null,
+): boolean {
+  if (isSubtreeSkippedWithoutStyle(el, win)) {
+    return true;
+  }
+  const style = computedStyle === undefined ? getComputedStyleSafe(el, win) : computedStyle;
   if (style && style.display === 'none') {
     return true;
   }
@@ -150,7 +170,7 @@ function isInViewport(rect: DOMRectReadOnly, win: Window | null): boolean {
 function walkTree(
   container: Element,
   win: Window | null,
-  visitor: (el: Element) => void,
+  visitor: (el: Element, pinnedRoot: Element | null) => void,
   includeSelf = false,
 ): void {
   if (isSubtreeSkipped(container, win)) {
@@ -158,16 +178,21 @@ function walkTree(
   }
 
   if (includeSelf) {
-    visitor(container);
+    visitor(container, null);
   }
 
   const visited = new Set<Element>();
-  const walkNode = (el: Element): void => {
-    if (visited.has(el) || isSubtreeSkipped(el, win)) {
+  const walkNode = (el: Element, inheritedPinnedRoot: Element | null): void => {
+    if (visited.has(el) || isSubtreeSkippedWithoutStyle(el, win)) {
+      return;
+    }
+    const style = getComputedStyleSafe(el, win);
+    if (style && style.display === 'none') {
       return;
     }
     visited.add(el);
-    visitor(el);
+    const nextPinnedRoot = isPinnedPosition(style) ? el : inheritedPinnedRoot;
+    visitor(el, nextPinnedRoot);
 
     if (el.tagName === 'SLOT') {
       const slot = el as HTMLSlotElement;
@@ -177,7 +202,7 @@ function walkTree(
       for (let i = 0; i < slotChildren.length; i++) {
         const child = slotChildren[i];
         if (child) {
-          walkNode(child);
+          walkNode(child, nextPinnedRoot);
         }
       }
       return;
@@ -187,7 +212,7 @@ function walkTree(
     for (let i = 0; i < children.length; i++) {
       const child = children[i];
       if (child) {
-        walkNode(child);
+        walkNode(child, nextPinnedRoot);
       }
     }
   };
@@ -196,7 +221,7 @@ function walkTree(
   for (let i = 0; i < startChildren.length; i++) {
     const child = startChildren[i];
     if (child) {
-      walkNode(child);
+      walkNode(child, null);
     }
   }
 }
@@ -433,7 +458,7 @@ function resolveLabel(el: HTMLElement, doc: Document | null): string {
   return el.tagName.toLowerCase();
 }
 
-function sortTargetsVisually(entries: readonly TargetEntry[]): readonly FlipTarget[] {
+function sortTargetSegment(entries: readonly TargetEntry[]): readonly FlipTarget[] {
   if (entries.length <= 1) {
     return entries.map((entry) => entry.target);
   }
@@ -504,6 +529,37 @@ function sortTargetsVisually(entries: readonly TargetEntry[]): readonly FlipTarg
     }
   }
 
+  return sorted;
+}
+
+function sortTargetsVisually(entries: readonly TargetEntry[]): readonly FlipTarget[] {
+  if (entries.length <= 1) {
+    return entries.map((entry) => entry.target);
+  }
+
+  let hasMultipleSegments = false;
+  const firstPinned = entries[0]?.pinnedRoot ?? null;
+  for (let i = 1; i < entries.length; i++) {
+    if (entries[i]?.pinnedRoot !== firstPinned) {
+      hasMultipleSegments = true;
+      break;
+    }
+  }
+  if (!hasMultipleSegments) {
+    return sortTargetSegment(entries);
+  }
+
+  const sorted: FlipTarget[] = [];
+  let segmentStart = 0;
+  for (let i = 1; i <= entries.length; i++) {
+    if (i === entries.length || entries[i]?.pinnedRoot !== entries[segmentStart]?.pinnedRoot) {
+      const segment = entries.slice(segmentStart, i);
+      for (const target of sortTargetSegment(segment)) {
+        sorted.push(target);
+      }
+      segmentStart = i;
+    }
+  }
   return sorted;
 }
 
@@ -648,7 +704,7 @@ export function createDomNavigator(options?: NavigatorOptions): DomNavigator {
     const collected: TargetEntry[] = [];
     let domIndex = 0;
 
-    walkTree(scanContainer, win, (el) => {
+    walkTree(scanContainer, win, (el, pinnedRoot) => {
       if (!isHTMLElement(el, win)) {
         return;
       }
@@ -669,7 +725,7 @@ export function createDomNavigator(options?: NavigatorOptions): DomNavigator {
         rect,
         label: resolveLabel(el, doc),
       };
-      collected.push({ target, domIndex: domIndex++ });
+      collected.push({ target, domIndex: domIndex++, pinnedRoot });
     });
 
     targets = sortTargetsVisually(collected);

@@ -870,4 +870,118 @@ describe('createDomNavigator', () => {
 
     nav.destroy();
   });
+
+  it('preserves sticky header before hero order when refreshing while scrolled after closing a modal', () => {
+    document.body.innerHTML = `
+      <header style="position: sticky; top: 0">
+        <button id="hdr-dark">Dark</button>
+        <button id="hdr-menu">Menu</button>
+      </header>
+      <section id="hero">
+        <button id="hero-1">Enable Motion</button>
+        <button id="hero-2">Stop</button>
+      </section>
+      <nav id="nav">
+        <button id="nav-home">Home</button>
+        <button id="open-modal">Open Modal</button>
+      </nav>
+      <dialog id="dlg">
+        <button id="dlg-close">Close</button>
+      </dialog>
+    `;
+
+    // Unscrolled layout (scrollY = 0)
+    const setScrollRects = (heroTop: number, navTop: number) => {
+      setRect(byId('hdr-dark'), { left: 10, top: 8 });
+      setRect(byId('hdr-menu'), { left: 140, top: 8 });
+      setRect(byId('hero-1'), { left: 10, top: heroTop });
+      setRect(byId('hero-2'), { left: 140, top: heroTop });
+      setRect(byId('nav-home'), { left: 10, top: navTop });
+      setRect(byId('open-modal'), { left: 140, top: navTop });
+      setRect(byId('dlg-close'), { left: 100, top: 100 });
+    };
+
+    setScrollRects(200, 700);
+    const nav = createDomNavigator({ viewportOnly: false });
+    expect(nav.refresh().map((t) => t.element.id)).toEqual([
+      'hdr-dark',
+      'hdr-menu',
+      'hero-1',
+      'hero-2',
+      'nav-home',
+      'open-modal',
+    ]);
+
+    // Step forward to open-modal
+    for (let i = 0; i < 6; i++) {
+      nav.step(1);
+    }
+    expect(nav.getCurrent()?.element.id).toBe('open-modal');
+
+    // Simulate scrolled state where hero is above the sticky header
+    setScrollRects(-250, 200);
+
+    // Open modal -> enters top layer
+    const dlg = byId<HTMLDialogElement>('dlg');
+    dlg.setAttribute('open', '');
+    expect(nav.refresh().map((t) => t.element.id)).toEqual(['dlg-close']);
+
+    // Close modal while scrolled -> exits top layer and restores open-modal
+    dlg.removeAttribute('open');
+    expect(nav.refresh().map((t) => t.element.id)).toEqual([
+      'hdr-dark',
+      'hdr-menu',
+      'hero-1',
+      'hero-2',
+      'nav-home',
+      'open-modal',
+    ]);
+    expect(nav.getCurrent()?.element.id).toBe('open-modal');
+
+    // Reverse flip order must walk hero before header
+    const reverseOrder: string[] = [];
+    for (let i = 0; i < 5; i++) {
+      const next = nav.step(-1);
+      if (next) {
+        reverseOrder.push(next.element.id);
+      }
+    }
+    expect(reverseOrder).toEqual(['nav-home', 'hero-2', 'hero-1', 'hdr-menu', 'hdr-dark']);
+
+    nav.destroy();
+  });
+
+  it('keeps mid-page sticky toolbars and fixed bars in DOM segment order while preserving intra-segment visual sorting', () => {
+    document.body.innerHTML = `
+      <section><button id="s1">S1</button></section>
+      <div style="position: sticky; top: 0">
+        <button id="bar-right">Right</button>
+        <button id="bar-left">Left</button>
+      </div>
+      <section><button id="s2">S2</button></section>
+      <div style="position: fixed; bottom: 0">
+        <button id="fab">FAB</button>
+      </div>
+      <section><button id="s3">S3</button></section>
+    `;
+
+    setRect(byId('s1'), { left: 10, top: -400 });
+    setRect(byId('bar-right'), { left: 120, top: 0 });
+    setRect(byId('bar-left'), { left: 20, top: 0 });
+    setRect(byId('s2'), { left: 10, top: 200 });
+    setRect(byId('fab'), { left: 300, top: 740 });
+    setRect(byId('s3'), { left: 10, top: 1200 });
+
+    const nav = createDomNavigator({ viewportOnly: false });
+    expect(nav.refresh().map((t) => t.element.id)).toEqual([
+      's1',
+      'bar-left',
+      'bar-right',
+      's2',
+      'fab',
+      's3',
+    ]);
+
+    nav.destroy();
+  });
 });

@@ -19,6 +19,7 @@ import {
   type CalibrationProgress,
   type CalibrationSession,
   type ClutchMode,
+  type ClutchSample,
   createBrowserSensorSource,
   createCalibrationSession,
   createFlipIt,
@@ -549,14 +550,47 @@ function pulseGestureCell(direction: DirectionKey): void {
   );
 }
 
+let activeClutchSample: ClutchSample | null = null;
+
 function getScrollInsets(): { top: number; bottom: number } {
-  const top = Math.ceil(Math.max(0, siteHeader?.getBoundingClientRect().bottom ?? 0)) + 16;
+  let top = Math.ceil(Math.max(0, siteHeader?.getBoundingClientRect().bottom ?? 0)) + 16;
   let bottom = 24;
   if (pinnedDock && !pinnedDock.hidden) {
     const dockRect = pinnedDock.getBoundingClientRect();
     bottom = Math.ceil(Math.max(dockRect.height, window.innerHeight - dockRect.top)) + 24;
   }
+  if (activeClutchSample?.active && window.innerHeight > 0) {
+    const vh = window.innerHeight;
+    const minBand = Math.min(180, Math.round(vh * 0.35));
+    const thumbClearance = Math.min(
+      48,
+      Math.max(24, Math.sqrt(Math.max(1, activeClutchSample.contactArea)) / 2 + 12),
+    );
+    const thumbY = Math.max(0, Math.min(vh, activeClutchSample.clientY));
+    if (thumbY >= vh / 2) {
+      const clutchBottom = Math.ceil(vh - thumbY + thumbClearance);
+      bottom = Math.max(bottom, Math.min(clutchBottom, Math.max(0, vh - top - minBand)));
+    } else {
+      const clutchTop = Math.ceil(thumbY + thumbClearance);
+      top = Math.max(top, Math.min(clutchTop, Math.max(0, vh - bottom - minBand)));
+    }
+  }
   return { top, bottom };
+}
+
+function syncClutchVisualState(sample: ClutchSample | null): void {
+  const nextActive = sample?.active ? sample : null;
+  const wasActive = activeClutchSample !== null;
+  activeClutchSample = nextActive;
+  if (nextActive) {
+    document.documentElement.dataset.flipClutched = 'true';
+  } else {
+    delete document.documentElement.dataset.flipClutched;
+  }
+  updateScrollInsets();
+  if (!wasActive && nextActive) {
+    ensureTargetVisible(controller?.getState().activeTarget?.element);
+  }
 }
 
 function ensureTargetVisible(
@@ -1273,12 +1307,16 @@ function tapSensorSource(inner: SensorSource): SensorSource {
           handlers.onMotion(sample);
         },
         onOrientation: handlers.onOrientation,
-        onClutch: handlers.onClutch,
+        onClutch: (sample) => {
+          syncClutchVisualState(sample);
+          handlers.onClutch?.(sample);
+        },
         onError: handlers.onError,
       });
     },
     stop() {
       clearScheduledRawTelemetry();
+      syncClutchVisualState(null);
       inner.stop();
     },
   };
@@ -1292,6 +1330,7 @@ function mountController(
 ): void {
   controller?.destroy();
   clearScheduledRawTelemetry();
+  syncClutchVisualState(null);
   useVirtual = virtual;
   if (sourceToggleBtn) {
     sourceToggleBtn.textContent = virtual ? 'Use Hardware IMU' : 'Use Virtual Sim';

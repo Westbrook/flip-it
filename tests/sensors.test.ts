@@ -642,6 +642,51 @@ describe('createBrowserSensorSource', () => {
       });
     });
 
+    it('blocks user-select while clutch is active and restores prior inline styles on release and stop', () => {
+      const win = createTestWindow({ innerWidth: 400 });
+      const root = win.document.documentElement;
+      root.style.setProperty('user-select', 'text');
+      const setPropSpy = vi.spyOn(root.style, 'setProperty');
+      const removePropSpy = vi.spyOn(root.style, 'removeProperty');
+
+      const source = createBrowserSensorSource({
+        win,
+        clutch: { mode: 'optional', holdDelayMs: 140 },
+      });
+      const { handlers } = createHandlers();
+      source.start(handlers);
+
+      // Not blocked immediately on pointerdown in 'optional' mode
+      root.dispatchEvent(
+        createPointerEvent('pointerdown', { pointerId: 11, clientX: 200, clientY: 500 }),
+      );
+      expect(root.style.getPropertyValue('user-select')).toBe('text');
+
+      // Blocked once holdDelayMs fires
+      vi.advanceTimersByTime(140);
+      expect(root.style.getPropertyValue('user-select')).toBe('none');
+      expect(setPropSpy).toHaveBeenCalledWith('user-select', 'none');
+      expect(setPropSpy).toHaveBeenCalledWith('-webkit-user-select', 'none');
+      expect(setPropSpy).toHaveBeenCalledWith('-webkit-touch-callout', 'none');
+
+      // Restored on pointerup
+      root.dispatchEvent(
+        createPointerEvent('pointerup', { pointerId: 11, clientX: 200, clientY: 500 }),
+      );
+      expect(root.style.getPropertyValue('user-select')).toBe('text');
+      expect(removePropSpy).toHaveBeenCalledWith('-webkit-user-select');
+      expect(removePropSpy).toHaveBeenCalledWith('-webkit-touch-callout');
+
+      // Also restored if source.stop() is called while clutched
+      root.dispatchEvent(
+        createPointerEvent('pointerdown', { pointerId: 12, clientX: 200, clientY: 500 }),
+      );
+      vi.advanceTimersByTime(140);
+      expect(root.style.getPropertyValue('user-select')).toBe('none');
+      source.stop();
+      expect(root.style.getPropertyValue('user-select')).toBe('text');
+    });
+
     it("in 'required' mode, engages immediately, infers left/right/unknown handedness and contactArea", () => {
       const win = createTestWindow({ innerWidth: 500 });
       const source = createBrowserSensorSource({

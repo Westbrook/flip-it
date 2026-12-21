@@ -484,6 +484,59 @@ export function createBrowserSensorSource(options?: BrowserSensorSourceOptions):
           let downContactArea = 1;
           let downHandedness: Handedness = 'unknown';
 
+          const styleTarget = (() => {
+            if ('style' in clutchRoot && clutchRoot.style) {
+              return clutchRoot as { style: CSSStyleDeclaration };
+            }
+            const docEl = (
+              winLike as WindowLike & {
+                document?: { documentElement?: { style?: CSSStyleDeclaration } | null };
+              }
+            ).document?.documentElement;
+            return docEl?.style ? (docEl as { style: CSSStyleDeclaration }) : null;
+          })();
+          let savedUserSelect: {
+            userSelect: string;
+            webkitUserSelect: string;
+            webkitTouchCallout: string;
+          } | null = null;
+
+          const setClutchUserSelectBlocked = (blocked: boolean): void => {
+            if (!styleTarget) {
+              return;
+            }
+            const { style } = styleTarget;
+            if (blocked) {
+              if (!savedUserSelect) {
+                savedUserSelect = {
+                  userSelect: style.getPropertyValue('user-select'),
+                  webkitUserSelect: style.getPropertyValue('-webkit-user-select'),
+                  webkitTouchCallout: style.getPropertyValue('-webkit-touch-callout'),
+                };
+              }
+              style.setProperty('user-select', 'none');
+              style.setProperty('-webkit-user-select', 'none');
+              style.setProperty('-webkit-touch-callout', 'none');
+            } else if (savedUserSelect) {
+              if (savedUserSelect.userSelect) {
+                style.setProperty('user-select', savedUserSelect.userSelect);
+              } else {
+                style.removeProperty('user-select');
+              }
+              if (savedUserSelect.webkitUserSelect) {
+                style.setProperty('-webkit-user-select', savedUserSelect.webkitUserSelect);
+              } else {
+                style.removeProperty('-webkit-user-select');
+              }
+              if (savedUserSelect.webkitTouchCallout) {
+                style.setProperty('-webkit-touch-callout', savedUserSelect.webkitTouchCallout);
+              } else {
+                style.removeProperty('-webkit-touch-callout');
+              }
+              savedUserSelect = null;
+            }
+          };
+
           const clearPendingTimer = (): void => {
             if (pendingTimer !== null) {
               globalThis.clearTimeout(pendingTimer);
@@ -532,6 +585,7 @@ export function createBrowserSensorSource(options?: BrowserSensorSourceOptions):
                   return;
                 }
                 clutchActive = true;
+                setClutchUserSelectBlocked(true);
                 handlers.onClutch?.({
                   active: true,
                   pointerId,
@@ -544,6 +598,7 @@ export function createBrowserSensorSource(options?: BrowserSensorSourceOptions):
               }, holdDelayMs);
             } else {
               clutchActive = true;
+              setClutchUserSelectBlocked(true);
               handlers.onClutch?.({
                 active: true,
                 pointerId,
@@ -577,6 +632,7 @@ export function createBrowserSensorSource(options?: BrowserSensorSourceOptions):
               clearPendingTimer();
               trackedPointerId = null;
               clutchActive = false;
+              setClutchUserSelectBlocked(false);
             }
           };
 
@@ -591,6 +647,7 @@ export function createBrowserSensorSource(options?: BrowserSensorSourceOptions):
             const handedness = downHandedness;
             clutchActive = false;
             trackedPointerId = null;
+            setClutchUserSelectBlocked(false);
 
             if (wasActive) {
               const clientX =
@@ -623,6 +680,7 @@ export function createBrowserSensorSource(options?: BrowserSensorSourceOptions):
             clearPendingTimer();
             trackedPointerId = null;
             clutchActive = false;
+            setClutchUserSelectBlocked(false);
             clutchRoot.removeEventListener('pointerdown', onPointerDown);
             clutchRoot.removeEventListener('pointermove', onPointerMove);
             clutchRoot.removeEventListener('pointerup', onPointerEnd);

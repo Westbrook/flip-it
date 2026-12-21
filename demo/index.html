@@ -57,6 +57,12 @@
           color 220ms var(--ease-out);
       }
 
+      html[data-flip-clutched='true'] body {
+        user-select: none;
+        -webkit-user-select: none;
+        -webkit-touch-callout: none;
+      }
+
       /* Active virtual focus ring (including mirrored Shadow DOM hosts) */
       [data-flip-active='true'],
       [data-flip-active-within='true']:not(

@@ -1,10 +1,18 @@
+export { computeCalibrationResult, createCalibrationSession } from './calibration.js';
 export { detectCapabilities, requestSensorPermission } from './capabilities.js';
 export { createGestureRecognizer } from './gestures.js';
 export { createBrowserSensorSource } from './sensors.js';
 export type {
+  AmbientNoiseState,
   BackTapGestureEvent,
   BackTapGestureType,
   BrowserSensorSourceOptions,
+  CalibrationOptions,
+  CalibrationPhase,
+  CalibrationProgress,
+  CalibrationResult,
+  CalibrationSample,
+  CalibrationSession,
   ClutchMode,
   ClutchOptions,
   ClutchSample,

@@ -594,6 +594,99 @@
         min-width: 0;
       }
 
+      .raw-cell--wide {
+        grid-column: 1 / -1;
+      }
+
+      /* Guided calibration dialog */
+      .cal-body {
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+        min-width: 0;
+      }
+
+      .cal-status-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+      }
+
+      .cal-instruction {
+        margin: 0;
+        font-size: 0.9rem;
+        line-height: 1.45;
+        color: var(--en-color-text);
+      }
+
+      .cal-samples {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        min-height: 28px;
+      }
+
+      .cal-sample-chip {
+        padding: 4px 8px;
+        border: 1px solid var(--en-color-line);
+        background: var(--en-color-surface-subtle);
+        font-family: var(--en-font-data-family);
+        font-size: 0.72rem;
+        font-variant-numeric: tabular-nums;
+        color: var(--en-color-text);
+      }
+
+      .cal-summary {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        border-top: 1px solid var(--en-color-line);
+        border-left: 1px solid var(--en-color-line);
+      }
+
+      .cal-summary[hidden] {
+        display: none;
+      }
+
+      .cal-summary-cell {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        padding: 10px 12px;
+        border-right: 1px solid var(--en-color-line);
+        border-bottom: 1px solid var(--en-color-line);
+        min-width: 0;
+      }
+
+      .cal-summary-cell--wide {
+        grid-column: 1 / -1;
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+      }
+
+      .cal-summary-label {
+        font-family: var(--en-font-metadata-family);
+        font-size: 0.68rem;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: var(--en-color-text-muted);
+      }
+
+      .cal-summary-value {
+        font-family: var(--en-font-data-family);
+        font-size: 0.86rem;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+        color: var(--en-color-text);
+      }
+
+      @media (max-width: 480px) {
+        .cal-summary {
+          grid-template-columns: 1fr;
+        }
+      }
+
       .raw-label {
         font-family: var(--en-font-metadata-family);
         font-size: 0.68rem;
@@ -1025,6 +1118,7 @@
                 Use Virtual Sim
               </en-button>
               <en-button id="recalibrate-btn" variant="secondary" size="medium">Recalibrate</en-button>
+              <en-button id="calibrate-btn" variant="secondary" size="medium">Calibrate</en-button>
               <en-button id="stop-btn" variant="ghost" size="medium">Stop</en-button>
             </en-toolbar>
           </div>
@@ -1117,6 +1211,10 @@
                 <span class="raw-label">Gravity (x / y / z)</span>
                 <strong class="raw-value" id="m-raw-grav">—</strong>
               </div>
+              <div class="raw-cell raw-cell--wide">
+                <span class="raw-label">Ambient noise floor → effective trigger</span>
+                <strong class="raw-value" id="m-noise">0°/s → 80°/s · 10.0°</strong>
+              </div>
             </div>
           </div>
 
@@ -1155,6 +1253,7 @@
 
             <div class="sim-presets">
               <en-toggle-button id="sim-clutch-btn" variant="secondary" size="small">Clutch</en-toggle-button>
+              <en-toggle-button id="sim-noise-btn" variant="ghost" size="small">Walk Noise</en-toggle-button>
               <en-button id="sim-tilt-tl" variant="ghost" size="small">Tilt TL</en-button>
               <en-button id="sim-tilt-br" variant="ghost" size="small">Tilt BR</en-button>
               <en-button id="sim-tilt-zero" variant="ghost" size="small">Neutral</en-button>
@@ -1247,7 +1346,9 @@
                     <en-slider id="tune-flipCooldownMs" label="flipCooldownMs (ms)" min="100" max="800" step="10" value="320" show-value></en-slider>
                     <en-slider id="tune-returnWindowMs" label="returnWindowMs (ms)" min="150" max="800" step="20" value="360" show-value></en-slider>
                     <en-slider id="tune-axisDominanceRatio" label="axisDominanceRatio (×)" min="1" max="2.5" step="0.05" value="1.3" show-value></en-slider>
+                    <en-slider id="tune-adaptiveNoiseMargin" label="Noise margin (×)" min="1.2" max="3.5" step="0.1" value="2.2" show-value></en-slider>
                     <en-switch id="tune-requireReturn" label="requireReturn" checked></en-switch>
+                    <en-switch id="tune-adaptiveNoiseFloor" label="Adaptive noise floor" checked></en-switch>
                   </div>
                 </div>
 
@@ -1338,6 +1439,43 @@
       <div slot="footer" class="row">
         <en-button id="dialog-action-btn" variant="primary">Primary Action</en-button>
         <en-button id="dialog-close-btn" variant="secondary">Close Dialog</en-button>
+      </div>
+    </en-dialog>
+
+    <en-dialog id="calibration-dialog" label="Guided Calibration" description="Personalize light navigation and deep drawer flips." dismissible backdrop-dismiss data-flip-ignore>
+      <div class="cal-body">
+        <div class="cal-status-row">
+          <en-badge id="cal-phase-badge" variant="accent" size="small">Light 0/3</en-badge>
+          <span id="cal-count-note" class="compact-note">0 of 5 captured</span>
+        </div>
+        <en-progress-bar id="cal-progress" label="Calibration progress" max="5" value="0"></en-progress-bar>
+        <p id="cal-instruction" class="cal-instruction">Perform 3 comfortable light wrist flips (any direction).</p>
+        <div id="cal-samples" class="cal-samples" aria-live="polite"></div>
+        <div id="cal-summary" class="cal-summary" hidden>
+          <div class="cal-summary-cell">
+            <span class="cal-summary-label">Light floor</span>
+            <strong class="cal-summary-value" id="cal-res-floor">—</strong>
+          </div>
+          <div class="cal-summary-cell">
+            <span class="cal-summary-label">Deep ceiling</span>
+            <strong class="cal-summary-value" id="cal-res-ceil">—</strong>
+          </div>
+          <div class="cal-summary-cell cal-summary-cell--wide">
+            <div>
+              <span class="cal-summary-label">Drawer threshold</span>
+              <strong class="cal-summary-value" id="cal-res-drawer" style="display: block">—</strong>
+            </div>
+            <en-badge id="cal-res-quality" variant="success" size="small">Good</en-badge>
+          </div>
+        </div>
+      </div>
+      <div slot="footer" class="row" style="width: 100%; justify-content: space-between; flex-wrap: wrap">
+        <en-button id="cal-sim-btn" variant="ghost" size="small">Simulate Sample</en-button>
+        <div class="row">
+          <en-button id="cal-restart-btn" variant="ghost" size="small">Restart</en-button>
+          <en-button id="cal-cancel-btn" variant="secondary" size="small">Cancel</en-button>
+          <en-button id="cal-apply-btn" variant="primary" size="small" disabled>Apply</en-button>
+        </div>
       </div>
     </en-dialog>
 

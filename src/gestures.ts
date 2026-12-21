@@ -1,4 +1,5 @@
 import type {
+  AmbientNoiseState,
   BackTapGestureEvent,
   FlipDirectionGestureEvent,
   FlipDirectionGestureType,
@@ -32,6 +33,10 @@ interface ResolvedThresholds {
   readonly autoRecalibrateVelocityDegPerSec: number;
   readonly autoRecalibrateRadiusDeg: number;
   readonly autoRecalibrateWhileClutched: boolean;
+  readonly adaptiveNoiseFloor: boolean;
+  readonly adaptiveNoiseMargin: number;
+  readonly adaptiveNoiseMaxVelocityBoostDegPerSec: number;
+  readonly adaptiveNoiseMaxAngleBoostDeg: number;
 }
 
 const DEFAULT_THRESHOLDS: ResolvedThresholds = {
@@ -54,6 +59,10 @@ const DEFAULT_THRESHOLDS: ResolvedThresholds = {
   autoRecalibrateVelocityDegPerSec: 18,
   autoRecalibrateRadiusDeg: 4,
   autoRecalibrateWhileClutched: false,
+  adaptiveNoiseFloor: false,
+  adaptiveNoiseMargin: 2.2,
+  adaptiveNoiseMaxVelocityBoostDegPerSec: 70,
+  adaptiveNoiseMaxAngleBoostDeg: 8,
 };
 
 const RAD_TO_DEG = 180 / Math.PI;
@@ -64,6 +73,12 @@ const REBOUND_NEUTRAL_HOLD_MS = 60;
 const BACK_TAP_REFRACTORY_MS = 70;
 const GRAVITY_HIGH_PASS_TAU_SEC = 0.2;
 const DEADZONE_CREEP_TAU_SEC = 3.0;
+const NOISE_BUCKET_MS = 50;
+const NOISE_RING_SIZE = 40;
+const NOISE_MIN_BUCKETS = 8;
+const NOISE_RISE_TAU_SEC = 1.0;
+const NOISE_FALL_TAU_SEC = 2.0;
+const NOISE_ANGLE_PER_VEL = 0.12;
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -229,6 +244,13 @@ export function createGestureRecognizer(
       options?.autoRecalibrateRadiusDeg ?? DEFAULT_THRESHOLDS.autoRecalibrateRadiusDeg,
     autoRecalibrateWhileClutched:
       options?.autoRecalibrateWhileClutched ?? DEFAULT_THRESHOLDS.autoRecalibrateWhileClutched,
+    adaptiveNoiseFloor: options?.adaptiveNoiseFloor ?? DEFAULT_THRESHOLDS.adaptiveNoiseFloor,
+    adaptiveNoiseMargin: options?.adaptiveNoiseMargin ?? DEFAULT_THRESHOLDS.adaptiveNoiseMargin,
+    adaptiveNoiseMaxVelocityBoostDegPerSec:
+      options?.adaptiveNoiseMaxVelocityBoostDegPerSec ??
+      DEFAULT_THRESHOLDS.adaptiveNoiseMaxVelocityBoostDegPerSec,
+    adaptiveNoiseMaxAngleBoostDeg:
+      options?.adaptiveNoiseMaxAngleBoostDeg ?? DEFAULT_THRESHOLDS.adaptiveNoiseMaxAngleBoostDeg,
   };
 
   const rollFilter = new OneEuroFilter(1.6, 0.06, 1.0);
@@ -240,6 +262,99 @@ export function createGestureRecognizer(
 
   let prevMotionTimestamp: number | null = null;
   let prevOrientationTimestamp: number | null = null;
+
+  // Ambient noise-floor ring buffer state
+  const noiseRing = new Float64Array(NOISE_RING_SIZE);
+  const noiseScratch: number[] = [];
+  let noiseHead = 0;
+  let noiseCount = 0;
+  let bucketPeakRate = 0;
+  let bucketStartTs: number | null = null;
+  let smoothedNoiseDegPerSec = 0;
+
+  function resetNoiseFloor(): void {
+    noiseRing.fill(0);
+    noiseScratch.length = 0;
+    noiseHead = 0;
+    noiseCount = 0;
+    bucketPeakRate = 0;
+    bucketStartTs = null;
+    smoothedNoiseDegPerSec = 0;
+  }
+
+  function getEffectiveFloors(): { velocityDegPerSec: number; minAngleDeg: number } {
+    if (!t.adaptiveNoiseFloor || noiseCount < NOISE_MIN_BUCKETS) {
+      return {
+        velocityDegPerSec: t.flipVelocityDegPerSec,
+        minAngleDeg: t.flipMinAngleDeg,
+      };
+    }
+    const velCeiling = Math.max(
+      t.flipVelocityDegPerSec,
+      Math.min(
+        t.flipMaxVelocityDegPerSec * 0.72,
+        t.flipVelocityDegPerSec + t.adaptiveNoiseMaxVelocityBoostDegPerSec,
+      ),
+    );
+    const effectiveVel = clamp(
+      Math.max(t.flipVelocityDegPerSec, smoothedNoiseDegPerSec * t.adaptiveNoiseMargin),
+      t.flipVelocityDegPerSec,
+      velCeiling,
+    );
+    const angleCeiling = Math.max(
+      t.flipMinAngleDeg,
+      Math.min(t.flipMaxAngleDeg * 0.6, t.flipMinAngleDeg + t.adaptiveNoiseMaxAngleBoostDeg),
+    );
+    const effectiveAngle = clamp(
+      t.flipMinAngleDeg + (effectiveVel - t.flipVelocityDegPerSec) * NOISE_ANGLE_PER_VEL,
+      t.flipMinAngleDeg,
+      angleCeiling,
+    );
+    return {
+      velocityDegPerSec: effectiveVel,
+      minAngleDeg: effectiveAngle,
+    };
+  }
+
+  function sampleAmbientNoise(alpha: number, beta: number, dtSec: number, timestamp: number): void {
+    if (!t.adaptiveNoiseFloor) {
+      return;
+    }
+    if (
+      capture !== null ||
+      pendingReturn !== null ||
+      (lastFlipTime !== null && timestamp - lastFlipTime < t.flipCooldownMs)
+    ) {
+      return;
+    }
+    const primaryRate = Math.max(Math.abs(alpha), Math.abs(beta));
+    if (primaryRate <= t.flipVelocityDegPerSec * 1.1) {
+      bucketPeakRate = Math.max(bucketPeakRate, primaryRate);
+    }
+    if (bucketStartTs === null) {
+      bucketStartTs = timestamp;
+      return;
+    }
+    if (timestamp - bucketStartTs >= NOISE_BUCKET_MS) {
+      noiseRing[noiseHead] = bucketPeakRate;
+      noiseHead = (noiseHead + 1) % NOISE_RING_SIZE;
+      noiseCount = Math.min(NOISE_RING_SIZE, noiseCount + 1);
+      bucketPeakRate = 0;
+      bucketStartTs = timestamp;
+    }
+    if (noiseCount >= NOISE_MIN_BUCKETS) {
+      noiseScratch.length = noiseCount;
+      for (let i = 0; i < noiseCount; i++) {
+        noiseScratch[i] = noiseRing[i] ?? 0;
+      }
+      noiseScratch.sort((a, b) => a - b);
+      const p90Idx = Math.min(noiseCount - 1, Math.floor(noiseCount * 0.9));
+      const p90 = noiseScratch[p90Idx] ?? 0;
+      const tau = p90 > smoothedNoiseDegPerSec ? NOISE_RISE_TAU_SEC : NOISE_FALL_TAU_SEC;
+      const smoothAlpha = dtSec / (tau + dtSec);
+      smoothedNoiseDegPerSec += smoothAlpha * (p90 - smoothedNoiseDegPerSec);
+    }
+  }
 
   // Stroke capture & rebound-lock state
   let capture: FlipCaptureState | null = null;
@@ -307,10 +422,11 @@ export function createGestureRecognizer(
     if (lockedOppositeType === type) {
       return null;
     }
-    if (dominantPeakVel < t.flipVelocityDegPerSec) {
+    const floors = getEffectiveFloors();
+    if (dominantPeakVel < floors.velocityDegPerSec) {
       return null;
     }
-    if (dominantAngleDeg < t.flipMinAngleDeg) {
+    if (dominantAngleDeg < floors.minAngleDeg) {
       return null;
     }
     if (
@@ -321,10 +437,10 @@ export function createGestureRecognizer(
       return null;
     }
 
-    const velSpan = Math.max(1, t.flipMaxVelocityDegPerSec - t.flipVelocityDegPerSec);
-    const angleSpan = Math.max(1, t.flipMaxAngleDeg - t.flipMinAngleDeg);
-    const normVel = clamp((dominantPeakVel - t.flipVelocityDegPerSec) / velSpan, 0, 1);
-    const normAngle = clamp((dominantAngleDeg - t.flipMinAngleDeg) / angleSpan, 0, 1);
+    const velSpan = Math.max(1, t.flipMaxVelocityDegPerSec - floors.velocityDegPerSec);
+    const angleSpan = Math.max(1, t.flipMaxAngleDeg - floors.minAngleDeg);
+    const normVel = clamp((dominantPeakVel - floors.velocityDegPerSec) / velSpan, 0, 1);
+    const normAngle = clamp((dominantAngleDeg - floors.minAngleDeg) / angleSpan, 0, 1);
     const magnitude = clamp(0.5 * normVel + 0.5 * normAngle, 0, 1);
     const durationMs = Math.max(active.firstDtMs, endTimestamp - active.startTimestamp);
 
@@ -345,7 +461,7 @@ export function createGestureRecognizer(
         axis,
         returnSign: sign === 1 ? -1 : 1,
         expiresAt: endTimestamp + t.returnWindowMs,
-        returnThresholdDegPerSec: Math.max(10, t.flipVelocityDegPerSec * 0.6),
+        returnThresholdDegPerSec: Math.max(10, floors.velocityDegPerSec * 0.6),
       };
       return null;
     }
@@ -493,14 +609,17 @@ export function createGestureRecognizer(
       return;
     }
 
+    const dtSec = dtMs / 1000;
+    sampleAmbientNoise(alpha, beta, dtSec, timestamp);
+
     const absBeta = Math.abs(beta);
     const absAlpha = Math.abs(alpha);
     const initialMaxRate = Math.max(absBeta, absAlpha);
-    if (initialMaxRate < t.flipVelocityDegPerSec) {
+    const floors = getEffectiveFloors();
+    if (initialMaxRate < floors.velocityDegPerSec) {
       return;
     }
 
-    const dtSec = dtMs / 1000;
     const initUseRoll = absBeta >= absAlpha;
     const initSign: 1 | -1 = (initUseRoll ? beta : alpha) >= 0 ? 1 : -1;
 
@@ -842,6 +961,16 @@ export function createGestureRecognizer(
       return degradedGyro;
     },
 
+    getAmbientNoiseState(): AmbientNoiseState {
+      const floors = getEffectiveFloors();
+      return {
+        enabled: t.adaptiveNoiseFloor,
+        noiseDegPerSec: smoothedNoiseDegPerSec,
+        effectiveFlipVelocityDegPerSec: floors.velocityDegPerSec,
+        effectiveFlipMinAngleDeg: floors.minAngleDeg,
+      };
+    },
+
     recalibrate(): void {
       baselineG = lastUnitG;
       rollFilter.reset();
@@ -857,6 +986,7 @@ export function createGestureRecognizer(
       hasSeenAccelGravity = false;
       prevMotionTimestamp = null;
       prevOrientationTimestamp = null;
+      resetNoiseFloor();
       capture = null;
       pendingReturn = null;
       lastFlipTime = null;

@@ -1225,4 +1225,104 @@ describe('createGestureRecognizer', () => {
       expect(second[0]?.type).toBe('flip-up');
     });
   });
+
+  describe('adaptiveNoiseFloor', () => {
+    it('is disabled by default and keeps base floors unchanged under noise', () => {
+      const recognizer = createGestureRecognizer({
+        flipVelocityDegPerSec: 80,
+        flipMinAngleDeg: 10,
+      });
+      for (let t = 0; t <= 2000; t += 50) {
+        recognizer.pushMotion(
+          makeMotion({
+            timestamp: t,
+            intervalMs: 50,
+            rotationRate: { alpha: 0, beta: 50 * Math.sin(t / 100), gamma: 0 },
+          }),
+        );
+      }
+      expect(recognizer.getAmbientNoiseState?.()).toEqual({
+        enabled: false,
+        noiseDegPerSec: 0,
+        effectiveFlipVelocityDegPerSec: 80,
+        effectiveFlipMinAngleDeg: 10,
+      });
+    });
+
+    it('lifts effective floor under sustained tremor, blocks marginal flips, passes strong flips, clamps boost, and decays when calm', () => {
+      const recognizer = createGestureRecognizer({
+        flipVelocityDegPerSec: 80,
+        flipMaxVelocityDegPerSec: 320,
+        flipMinAngleDeg: 10,
+        flipMaxAngleDeg: 50,
+        adaptiveNoiseFloor: true,
+        adaptiveNoiseMargin: 2.2,
+        adaptiveNoiseMaxVelocityBoostDegPerSec: 50,
+        requireReturn: false,
+      });
+
+      // Calm baseline stays at configured floor
+      for (let t = 0; t <= 1000; t += 50) {
+        recognizer.pushMotion(
+          makeMotion({
+            timestamp: t,
+            intervalMs: 50,
+            rotationRate: { alpha: 0, beta: 4, gamma: 0 },
+          }),
+        );
+      }
+      expect(recognizer.getAmbientNoiseState?.().effectiveFlipVelocityDegPerSec).toBe(80);
+      expect(recognizer.getAmbientNoiseState?.().effectiveFlipMinAngleDeg).toBe(10);
+
+      // Sustained ~50 deg/s walking tremor lifts floors, clamped at base + 50 = 130 deg/s
+      for (let t = 1050; t <= 6000; t += 50) {
+        recognizer.pushMotion(
+          makeMotion({
+            timestamp: t,
+            intervalMs: 50,
+            rotationRate: { alpha: 0, beta: 50 * (t % 100 === 0 ? 1 : -1), gamma: 0 },
+          }),
+        );
+      }
+      const noisyState = recognizer.getAmbientNoiseState?.();
+      expect(noisyState?.enabled).toBe(true);
+      expect(noisyState?.noiseDegPerSec).toBeGreaterThan(35);
+      expect(noisyState?.effectiveFlipVelocityDegPerSec).toBeGreaterThan(80);
+      expect(noisyState?.effectiveFlipVelocityDegPerSec).toBeLessThanOrEqual(130);
+      expect(noisyState?.effectiveFlipMinAngleDeg).toBeGreaterThan(10);
+
+      // Marginal 85 deg/s flick is suppressed under noisy floor
+      const weak = feedFlipPulse(recognizer, {
+        axis: 'beta',
+        rates: [85, 85, 85, 85, 85, 85, 85, 85],
+        startTs: 6100,
+        intervalMs: 20,
+      });
+      expect(weak).toHaveLength(0);
+
+      // Strong 180 deg/s deliberate flick still registers
+      const strong = feedFlipPulse(recognizer, {
+        axis: 'beta',
+        rates: [160, 190, 180, 170, 160, 90],
+        startTs: 6500,
+        intervalMs: 20,
+      });
+      expect(strong).toHaveLength(1);
+      expect(strong[0]?.type).toBe('flip-right');
+
+      // Sustained calm decays noise floor back down toward base
+      for (let t = 7000; t <= 16000; t += 50) {
+        recognizer.pushMotion(
+          makeMotion({
+            timestamp: t,
+            intervalMs: 50,
+            rotationRate: { alpha: 0, beta: 0, gamma: 0 },
+          }),
+        );
+      }
+      const calmAgain = recognizer.getAmbientNoiseState?.();
+      expect(calmAgain?.effectiveFlipVelocityDegPerSec).toBe(80);
+      expect(calmAgain?.effectiveFlipMinAngleDeg).toBe(10);
+    });
+  });
 });

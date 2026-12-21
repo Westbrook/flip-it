@@ -16,8 +16,11 @@ import '@en-reve/elements/define/toggle-button.js';
 import '@en-reve/elements/define/toolbar.js';
 
 import {
+  type CalibrationProgress,
+  type CalibrationSession,
   type ClutchMode,
   createBrowserSensorSource,
+  createCalibrationSession,
   createFlipIt,
   type DiscreteGestureType,
   detectCapabilities,
@@ -227,6 +230,8 @@ interface TuningState {
   requireReturn: boolean;
   returnWindowMs: number;
   axisDominanceRatio: number;
+  adaptiveNoiseFloor: boolean;
+  adaptiveNoiseMargin: number;
   backTapImpulseMps2: number;
   backTapMaxImpulseMps2: number;
   backTapMaxRotationDegPerSec: number;
@@ -253,6 +258,8 @@ interface TuningState {
   scrollIntoView: boolean;
 }
 
+const CALIBRATION_STORAGE_KEY = 'flip-it-calibration-v1';
+
 const DEFAULT_TUNING: TuningState = {
   flipVelocityDegPerSec: 80,
   flipMaxVelocityDegPerSec: 370,
@@ -263,6 +270,8 @@ const DEFAULT_TUNING: TuningState = {
   requireReturn: true,
   returnWindowMs: 360,
   axisDominanceRatio: 1.3,
+  adaptiveNoiseFloor: true,
+  adaptiveNoiseMargin: 2.2,
   backTapImpulseMps2: 5.5,
   backTapMaxImpulseMps2: 15,
   backTapMaxRotationDegPerSec: 45,
@@ -298,6 +307,7 @@ const SLIDER_KEYS: Array<keyof TuningState> = [
   'flipCooldownMs',
   'returnWindowMs',
   'axisDominanceRatio',
+  'adaptiveNoiseMargin',
   'backTapImpulseMps2',
   'backTapMaxImpulseMps2',
   'backTapMaxRotationDegPerSec',
@@ -316,6 +326,7 @@ const SLIDER_KEYS: Array<keyof TuningState> = [
 
 const SWITCH_KEYS: Array<keyof TuningState> = [
   'requireReturn',
+  'adaptiveNoiseFloor',
   'autoRecalibrateWhileClutched',
   'viewportOnly',
   'tiltScroll',
@@ -337,6 +348,7 @@ const badgeWakeLock = document.getElementById('badge-wakelock') as EnBadgeEl | n
 const capabilityNotice = document.getElementById('capability-notice');
 const enableBtn = document.getElementById('enable-btn');
 const recalibrateBtn = document.getElementById('recalibrate-btn');
+const calibrateBtn = document.getElementById('calibrate-btn');
 const stopBtn = document.getElementById('stop-btn');
 const sourceToggleBtn = document.getElementById('source-toggle-btn');
 const modeSelect = document.getElementById('mode-select') as EnSelectEl | null;
@@ -353,6 +365,7 @@ const mDur = document.getElementById('m-dur');
 const mRawRot = document.getElementById('m-raw-rot');
 const mRawGrav = document.getElementById('m-raw-grav');
 const mRawDt = document.getElementById('m-raw-dt');
+const mNoise = document.getElementById('m-noise');
 const barMag = document.getElementById('bar-mag') as EnProgressBarEl | null;
 const barAngle = document.getElementById('bar-angle') as EnProgressBarEl | null;
 const barVel = document.getElementById('bar-vel') as EnProgressBarEl | null;
@@ -372,8 +385,26 @@ const pinnedModeSelect = document.getElementById('pinned-mode-select') as EnSele
 const pinnedClearBtn = document.getElementById('pinned-clear-btn');
 const pinnedContent = document.getElementById('pinned-content');
 const simClutchBtn = document.getElementById('sim-clutch-btn') as EnToggleButtonEl | null;
+const simNoiseBtn = document.getElementById('sim-noise-btn') as EnToggleButtonEl | null;
 const openDialogBtn = document.getElementById('open-dialog-btn');
 const demoDialog = document.getElementById('demo-dialog') as EnOverlayEl | null;
+const calibrationDialog = document.getElementById('calibration-dialog') as EnOverlayEl | null;
+const calPhaseBadge = document.getElementById('cal-phase-badge') as EnBadgeEl | null;
+const calCountNote = document.getElementById('cal-count-note');
+const calProgress = document.getElementById('cal-progress') as EnProgressBarEl | null;
+const calInstruction = document.getElementById('cal-instruction');
+const calSamples = document.getElementById('cal-samples');
+const calSummary = document.getElementById('cal-summary');
+const calResFloor = document.getElementById('cal-res-floor');
+const calResCeil = document.getElementById('cal-res-ceil');
+const calResDrawer = document.getElementById('cal-res-drawer');
+const calResQuality = document.getElementById('cal-res-quality') as EnBadgeEl | null;
+const calSimBtn = document.getElementById('cal-sim-btn');
+const calRestartBtn = document.getElementById('cal-restart-btn');
+const calCancelBtn = document.getElementById('cal-cancel-btn');
+const calApplyBtn = document.getElementById('cal-apply-btn') as
+  | (HTMLElement & { disabled: boolean })
+  | null;
 const demoPopover = document.getElementById('demo-popover') as EnOverlayEl | null;
 const popoverDismissBtn = document.getElementById('popover-dismiss-btn');
 const dialogCloseBtn = document.getElementById('dialog-close-btn');
@@ -627,6 +658,7 @@ function isFlipDirectionGesture(
 }
 
 function getActiveOverlayDescription(): string | null {
+  if (calibrationDialog?.open) return '<en-dialog #calibration-dialog>';
   if (demoDialog?.open) return '<en-dialog #demo-dialog>';
   if (demoPopover?.open) return '<en-popover #demo-popover>';
   for (const entry of Object.values(edgeDrawers)) {
@@ -730,7 +762,51 @@ if (capabilityNotice) {
   }
 }
 
-let tuning: TuningState = { ...DEFAULT_TUNING };
+interface SavedCalibrationProfile {
+  flipVelocityDegPerSec: number;
+  flipMaxVelocityDegPerSec: number;
+  flipMinAngleDeg: number;
+  flipMaxAngleDeg: number;
+  drawerMagnitudeThreshold: number;
+}
+
+function loadSavedCalibration(): Partial<SavedCalibrationProfile> | null {
+  try {
+    const raw = window.localStorage.getItem(CALIBRATION_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<SavedCalibrationProfile>;
+    if (
+      typeof parsed.flipVelocityDegPerSec === 'number' &&
+      typeof parsed.flipMaxVelocityDegPerSec === 'number' &&
+      typeof parsed.flipMinAngleDeg === 'number' &&
+      typeof parsed.flipMaxAngleDeg === 'number' &&
+      typeof parsed.drawerMagnitudeThreshold === 'number'
+    ) {
+      return parsed;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function saveCalibration(profile: SavedCalibrationProfile): void {
+  try {
+    window.localStorage.setItem(CALIBRATION_STORAGE_KEY, JSON.stringify(profile));
+  } catch {
+    // Ignore storage quota/privacy failures
+  }
+}
+
+function clearSavedCalibration(): void {
+  try {
+    window.localStorage.removeItem(CALIBRATION_STORAGE_KEY);
+  } catch {
+    // Ignore storage failures
+  }
+}
+
+let tuning: TuningState = { ...DEFAULT_TUNING, ...(loadSavedCalibration() ?? {}) };
 let useVirtual = false;
 let simClutched = false;
 let virtualSource = createVirtualSensorSource();
@@ -741,6 +817,12 @@ let logSeq = 0;
 const logEntries: LogEntry[] = [];
 let recalFlashTimer: ReturnType<typeof setTimeout> | null = null;
 let rebuildTimer: ReturnType<typeof setTimeout> | null = null;
+let calibrationSession: CalibrationSession | null = null;
+let calSimClockMs = 5000;
+let noiseTimer: ReturnType<typeof setInterval> | null = null;
+let noiseSettleTimer: ReturnType<typeof setInterval> | null = null;
+let noiseClockMs = 1000;
+let noisePhase = 0;
 
 function raisePinnedDock(): void {
   if (!pinnedDock || pinMode === 'off') return;
@@ -1006,6 +1088,90 @@ function renderState(): void {
   } else {
     setBadge(badgeWakeLock, 'wake-lock: off', 'neutral');
   }
+  renderNoiseFloor();
+}
+
+function renderNoiseFloor(): void {
+  if (!mNoise) return;
+  const ambient = controller?.getState().ambientNoise;
+  if (!ambient?.enabled) {
+    mNoise.textContent = `off (${tuning.flipVelocityDegPerSec}°/s · ${tuning.flipMinAngleDeg.toFixed(1)}°)`;
+    return;
+  }
+  mNoise.textContent = `${Math.round(ambient.noiseDegPerSec)}°/s → ${Math.round(ambient.effectiveFlipVelocityDegPerSec)}°/s · ${ambient.effectiveFlipMinAngleDeg.toFixed(1)}°`;
+}
+
+function renderCalibrationUI(progress: CalibrationProgress): void {
+  const totalTarget = progress.lightTarget + progress.deepTarget;
+  const capturedCount = progress.lightCount + progress.deepCount;
+  if (calProgress) {
+    calProgress.max = totalTarget;
+    calProgress.value = capturedCount;
+  }
+  if (calCountNote) {
+    calCountNote.textContent = `${capturedCount} of ${totalTarget} captured`;
+  }
+  if (calPhaseBadge) {
+    if (progress.phase === 'light') {
+      calPhaseBadge.textContent = `Light ${progress.lightCount}/${progress.lightTarget}`;
+      calPhaseBadge.variant = 'accent';
+    } else if (progress.phase === 'deep') {
+      calPhaseBadge.textContent = `Deep ${progress.deepCount}/${progress.deepTarget}`;
+      calPhaseBadge.variant = 'warning';
+    } else {
+      calPhaseBadge.textContent = 'Ready';
+      calPhaseBadge.variant = 'success';
+    }
+  }
+  if (calInstruction) {
+    if (progress.phase === 'light') {
+      const rem = progress.lightTarget - progress.lightCount;
+      calInstruction.textContent = `Perform ${rem} more comfortable light wrist ${rem === 1 ? 'flip' : 'flips'} (any direction).`;
+    } else if (progress.phase === 'deep') {
+      const rem = progress.deepTarget - progress.deepCount;
+      calInstruction.textContent = `Now perform ${rem} more deliberate deep drawer ${rem === 1 ? 'flip' : 'flips'}.`;
+    } else {
+      calInstruction.textContent =
+        'Calibration complete. Review your derived thresholds and apply.';
+    }
+  }
+  if (calSamples) {
+    const all = [...progress.lightSamples, ...progress.deepSamples];
+    calSamples.innerHTML = all
+      .map(
+        (s) =>
+          `<span class="cal-sample-chip">${s.phase === 'light' ? 'L' : 'D'} · ${s.type.replace('flip-', '')} · ${Math.round(s.peakVelocityDegPerSec)}°/s · ${s.angleDeg.toFixed(1)}°</span>`,
+      )
+      .join('');
+  }
+  if (calSimBtn) {
+    (calSimBtn as HTMLElement & { disabled: boolean }).disabled = progress.phase === 'complete';
+  }
+  if (calApplyBtn) {
+    calApplyBtn.disabled = progress.phase !== 'complete' || !progress.result;
+  }
+  if (calSummary) {
+    if (progress.result) {
+      const res = progress.result;
+      calSummary.hidden = false;
+      if (calResFloor) {
+        calResFloor.textContent = `${res.thresholds.flipVelocityDegPerSec}°/s · ${res.thresholds.flipMinAngleDeg}°`;
+      }
+      if (calResCeil) {
+        calResCeil.textContent = `${res.thresholds.flipMaxVelocityDegPerSec}°/s · ${res.thresholds.flipMaxAngleDeg}°`;
+      }
+      if (calResDrawer) {
+        calResDrawer.textContent = `≥ ${Math.round(res.drawerMagnitudeThreshold * 100)}% (${res.drawerMagnitudeThreshold.toFixed(2)})`;
+      }
+      if (calResQuality) {
+        calResQuality.textContent =
+          res.separationQuality === 'good' ? 'Good separation' : 'Narrow separation';
+        calResQuality.variant = res.separationQuality === 'good' ? 'success' : 'warning';
+      }
+    } else {
+      calSummary.hidden = true;
+    }
+  }
 }
 
 function flashRecalBadge(reason: 'manual' | 'auto' | 'clutch'): void {
@@ -1056,6 +1222,7 @@ function flushRawTelemetry(): void {
   if (mRawDt) {
     mRawDt.textContent = `${sample.intervalMs.toFixed(1)} ms`;
   }
+  renderNoiseFloor();
 }
 
 function scheduleRawTelemetry(sample: MotionSample): void {
@@ -1088,6 +1255,14 @@ function tapSensorSource(inner: SensorSource): SensorSource {
       return inner.start({
         onMotion(sample) {
           scheduleRawTelemetry(sample);
+          if (
+            calibrationDialog?.open &&
+            calibrationSession &&
+            calibrationSession.getProgress().phase !== 'complete'
+          ) {
+            const progress = calibrationSession.pushMotion(sample);
+            renderCalibrationUI(progress);
+          }
           handlers.onMotion(sample);
         },
         onOrientation: handlers.onOrientation,
@@ -1135,6 +1310,8 @@ function mountController(
       requireReturn: tuning.requireReturn,
       returnWindowMs: tuning.returnWindowMs,
       axisDominanceRatio: tuning.axisDominanceRatio,
+      adaptiveNoiseFloor: tuning.adaptiveNoiseFloor,
+      adaptiveNoiseMargin: tuning.adaptiveNoiseMargin,
       backTapImpulseMps2: tuning.backTapImpulseMps2,
       backTapMaxImpulseMps2: tuning.backTapMaxImpulseMps2,
       backTapMaxRotationDegPerSec: tuning.backTapMaxRotationDegPerSec,
@@ -1201,6 +1378,14 @@ function mountController(
   });
 
   controller.addEventListener('flip-gesture', (e) => {
+    if (
+      calibrationDialog?.open &&
+      calibrationSession &&
+      calibrationSession.getProgress().phase !== 'complete'
+    ) {
+      e.preventDefault();
+      return;
+    }
     const g = e.detail;
     if (g.kind === 'continuous') {
       lastTilt = { x: g.tiltX, y: g.tiltY };
@@ -1486,7 +1671,23 @@ focusStrategySelect?.addEventListener('en-change', (event) => {
   scheduleRebuildFromTuning();
 });
 
+function stopWalkNoise(): void {
+  if (noiseTimer !== null) {
+    clearInterval(noiseTimer);
+    noiseTimer = null;
+  }
+  if (noiseSettleTimer !== null) {
+    clearInterval(noiseSettleTimer);
+    noiseSettleTimer = null;
+  }
+  if (simNoiseBtn) {
+    simNoiseBtn.pressed = false;
+    simNoiseBtn.textContent = 'Walk Noise';
+  }
+}
+
 resetTuningBtn?.addEventListener('click', () => {
+  clearSavedCalibration();
   tuning = { ...DEFAULT_TUNING };
   syncTuningUI();
   scheduleRebuildFromTuning();
@@ -1508,6 +1709,7 @@ async function ensureVirtualStarted(): Promise<void> {
 }
 
 enableBtn?.addEventListener('click', async () => {
+  stopWalkNoise();
   mountController(
     (modeSelect?.value as NavigationMode) || 'cycle',
     (clutchSelect?.value as ClutchMode) || 'optional',
@@ -1555,6 +1757,7 @@ recalibrateBtn?.addEventListener('click', () => {
 });
 
 stopBtn?.addEventListener('click', () => {
+  stopWalkNoise();
   controller?.stop();
   if (statusLine) statusLine.textContent = 'Stopped';
   renderState();
@@ -1562,6 +1765,7 @@ stopBtn?.addEventListener('click', () => {
 
 sourceToggleBtn?.addEventListener('click', async () => {
   if (useVirtual) {
+    stopWalkNoise();
     mountController(
       (modeSelect?.value as NavigationMode) || 'cycle',
       (clutchSelect?.value as ClutchMode) || 'optional',
@@ -1712,6 +1916,62 @@ simClutchBtn?.addEventListener('en-change', async (event) => {
     clientY: 600,
   });
   simClutchBtn.textContent = simClutched ? 'Clutch: ON' : 'Clutch';
+});
+
+simNoiseBtn?.addEventListener('en-change', async (event) => {
+  if (event.defaultPrevented) return;
+  const detail = (event as CustomEvent<EnChangeDetail<boolean | 'mixed'>>).detail;
+  const enable = detail?.proposed === true;
+  if (!enable) {
+    stopWalkNoise();
+    if (useVirtual && controller?.getState().status === 'active') {
+      let ticks = 0;
+      noiseSettleTimer = setInterval(() => {
+        ticks += 1;
+        noiseClockMs += 50;
+        virtualSource.emitMotion({
+          rotationRate: { alpha: 0, beta: 0, gamma: 0 },
+          accelerationIncludingGravity: { x: 0, y: 9.8, z: 0 },
+          intervalMs: 50,
+          timestamp: noiseClockMs,
+        });
+        renderNoiseFloor();
+        const noise = controller?.getState().ambientNoise.noiseDegPerSec ?? 0;
+        if (noise < 1 || ticks >= 120) {
+          if (noiseSettleTimer !== null) {
+            clearInterval(noiseSettleTimer);
+            noiseSettleTimer = null;
+          }
+        }
+      }, 50);
+    }
+    renderNoiseFloor();
+    return;
+  }
+  await ensureVirtualStarted();
+  if (noiseSettleTimer !== null) {
+    clearInterval(noiseSettleTimer);
+    noiseSettleTimer = null;
+  }
+  simNoiseBtn.pressed = true;
+  simNoiseBtn.textContent = 'Walk Noise: ON';
+  if (noiseTimer !== null) clearInterval(noiseTimer);
+  noiseTimer = setInterval(() => {
+    noisePhase += 0.65;
+    noiseClockMs += 50;
+    const wave = Math.sin(noisePhase);
+    virtualSource.emitMotion({
+      rotationRate: {
+        alpha: Math.round(wave * 48),
+        beta: Math.round(Math.cos(noisePhase * 0.8) * 32),
+        gamma: 0,
+      },
+      accelerationIncludingGravity: { x: 0, y: 9.8, z: 0 },
+      intervalMs: 50,
+      timestamp: noiseClockMs,
+    });
+    renderNoiseFloor();
+  }, 50);
 });
 
 document.getElementById('sim-tilt-tl')?.addEventListener('click', async () => {
@@ -1900,10 +2160,119 @@ for (const closeBtn of document.querySelectorAll<HTMLElement>('[data-close-drawe
 }
 
 wireOverlayDismiss(demoDialog, '#demo-dialog', 'dialog');
+wireOverlayDismiss(calibrationDialog, '#calibration-dialog', 'dialog');
 wireOverlayDismiss(demoPopover, '#demo-popover', 'popover');
 for (const entry of Object.values(edgeDrawers)) {
   wireOverlayDismiss(entry.el, `#${entry.id}`, 'drawer');
 }
+
+function startCalibrationSession(): void {
+  calibrationSession = createCalibrationSession({
+    lightSampleCount: 3,
+    deepSampleCount: 2,
+    requireReturn: tuning.requireReturn,
+  });
+  renderCalibrationUI(calibrationSession.getProgress());
+}
+
+calibrateBtn?.addEventListener('click', () => {
+  if (!calibrationDialog) return;
+  delete calibrationDialog.dataset.closing;
+  startCalibrationSession();
+  calibrationDialog.open = true;
+  animateOverlayIn(calibrationDialog, 'dialog');
+  void (calibrationDialog.updateComplete ?? Promise.resolve()).then(() => {
+    controller?.refreshTargets();
+    raisePinnedDock();
+    renderState();
+  });
+});
+
+calRestartBtn?.addEventListener('click', () => {
+  if (!calibrationSession) {
+    startCalibrationSession();
+    return;
+  }
+  renderCalibrationUI(calibrationSession.reset());
+});
+
+calCancelBtn?.addEventListener('click', () => {
+  requestOverlayClose(calibrationDialog, 'dialog');
+});
+
+calSimBtn?.addEventListener('click', () => {
+  if (!calibrationSession) return;
+  const progress = calibrationSession.getProgress();
+  if (progress.phase === 'complete') return;
+
+  const isLight = progress.phase === 'light';
+  const peakVel = isLight ? 125 : 320;
+  const dt = 16;
+  const frames = 9;
+  const direction: 'flip-right' | 'flip-left' =
+    (progress.lightCount + progress.deepCount) % 2 === 0 ? 'flip-right' : 'flip-left';
+  const sign = direction === 'flip-right' ? 1 : -1;
+
+  calSimClockMs += 500;
+  const emit = (beta: number) => {
+    calSimClockMs += dt;
+    const sample: MotionSample = {
+      acceleration: { x: 0, y: 0, z: 0 },
+      accelerationIncludingGravity: { x: 0, y: 9.8, z: 0 },
+      rotationRate: { alpha: 0, beta, gamma: 0 },
+      intervalMs: dt,
+      timestamp: calSimClockMs,
+    };
+    const next = calibrationSession?.pushMotion(sample);
+    if (next) renderCalibrationUI(next);
+  };
+
+  for (let i = 0; i < frames; i++) {
+    emit(sign * peakVel);
+  }
+  emit(0);
+  if (tuning.requireReturn) {
+    for (let i = 0; i < 3; i++) {
+      emit(-sign * Math.max(45, peakVel * 0.5));
+    }
+  }
+  for (let i = 0; i < 5; i++) {
+    emit(0);
+  }
+});
+
+calApplyBtn?.addEventListener('click', () => {
+  const result = calibrationSession?.getProgress().result;
+  if (!result) return;
+  tuning.flipVelocityDegPerSec = result.thresholds.flipVelocityDegPerSec;
+  tuning.flipMaxVelocityDegPerSec = result.thresholds.flipMaxVelocityDegPerSec;
+  tuning.flipMinAngleDeg = result.thresholds.flipMinAngleDeg;
+  tuning.flipMaxAngleDeg = result.thresholds.flipMaxAngleDeg;
+  tuning.drawerMagnitudeThreshold = result.drawerMagnitudeThreshold;
+  saveCalibration({
+    flipVelocityDegPerSec: tuning.flipVelocityDegPerSec,
+    flipMaxVelocityDegPerSec: tuning.flipMaxVelocityDegPerSec,
+    flipMinAngleDeg: tuning.flipMinAngleDeg,
+    flipMaxAngleDeg: tuning.flipMaxAngleDeg,
+    drawerMagnitudeThreshold: tuning.drawerMagnitudeThreshold,
+  });
+  syncTuningUI();
+  scheduleRebuildFromTuning();
+  pushLog({
+    kind: 'info',
+    type: 'calibration',
+    summary: `floor=${tuning.flipVelocityDegPerSec}°/s·${tuning.flipMinAngleDeg}° drawer≥${Math.round(tuning.drawerMagnitudeThreshold * 100)}%`,
+    expectedShort: result.separationQuality === 'good' ? '→ Saved (good) ✓' : '→ Saved (narrow)',
+    expectedDetail: `Expected: Applied guided calibration and persisted to localStorage.`,
+    outcomeStatus: result.separationQuality === 'good' ? 'ok' : 'warn',
+    raw: {
+      thresholds: result.thresholds,
+      drawerMagnitudeThreshold: result.drawerMagnitudeThreshold,
+      separationQuality: result.separationQuality,
+    },
+  });
+  requestOverlayClose(calibrationDialog, 'dialog');
+});
 
 // Scalar-gated directional edge drawers
 document.body.addEventListener('flip-command', (event) => {

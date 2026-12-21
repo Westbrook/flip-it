@@ -88,6 +88,7 @@ export class FlipItController<TCommand extends string = DefaultFlipCommand>
   #wakeLockRequesting = false;
   #wakeLockGeneration = 0;
   #wakeLockTimer: ReturnType<typeof setTimeout> | null = null;
+  #lastReportedEffectiveVel = -1;
   #lastAutoScrollAt = -Infinity;
   #autoPaused = false;
   #visibilityListenerAttached = false;
@@ -363,6 +364,12 @@ export class FlipItController<TCommand extends string = DefaultFlipCommand>
       targetCount: this.#targetCount,
       degradedGyro: this.#recognizer.isDegradedGyro(),
       wakeLockActive: this.#wakeLockSentinel !== null,
+      ambientNoise: this.#recognizer.getAmbientNoiseState?.() ?? {
+        enabled: false,
+        noiseDegPerSec: 0,
+        effectiveFlipVelocityDegPerSec: 80,
+        effectiveFlipMinAngleDeg: 10,
+      },
     };
   }
 
@@ -613,11 +620,28 @@ export class FlipItController<TCommand extends string = DefaultFlipCommand>
     const events = this.#recognizer.pushMotion(sample);
     const nowDegraded = this.#recognizer.isDegradedGyro();
 
+    let stateChanged = false;
     if (!this.#wasDegradedGyro && nowDegraded) {
       this.#wasDegradedGyro = true;
       if (this.#status === 'active') {
         this.#status = 'degraded';
       }
+      stateChanged = true;
+    }
+
+    const ambient = this.#recognizer.getAmbientNoiseState?.();
+    if (ambient) {
+      if (this.#lastReportedEffectiveVel < 0) {
+        this.#lastReportedEffectiveVel = ambient.effectiveFlipVelocityDegPerSec;
+      } else if (
+        Math.abs(ambient.effectiveFlipVelocityDegPerSec - this.#lastReportedEffectiveVel) >= 5
+      ) {
+        this.#lastReportedEffectiveVel = ambient.effectiveFlipVelocityDegPerSec;
+        stateChanged = true;
+      }
+    }
+
+    if (stateChanged) {
       this.#emitStateChange();
     }
 

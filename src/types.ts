@@ -205,6 +205,14 @@ export interface GestureThresholds {
   readonly autoRecalibrateRadiusDeg?: number;
   /** Allow ongoing auto-recalibration while thumb-clutched (default: false) */
   readonly autoRecalibrateWhileClutched?: boolean;
+  /** Dynamically lift effective flip floors above ambient tremor/walking noise (default: false) */
+  readonly adaptiveNoiseFloor?: boolean;
+  /** Multiplier over ambient p90 angular rate when computing effective velocity floor (default: 2.2) */
+  readonly adaptiveNoiseMargin?: number;
+  /** Maximum velocity floor increase above flipVelocityDegPerSec in deg/s (default: 70) */
+  readonly adaptiveNoiseMaxVelocityBoostDegPerSec?: number;
+  /** Maximum angle floor increase above flipMinAngleDeg in degrees (default: 8) */
+  readonly adaptiveNoiseMaxAngleBoostDeg?: number;
 }
 
 export interface ClutchOptions {
@@ -271,6 +279,13 @@ export interface FlipItOptions<TCommand extends string = DefaultFlipCommand> {
   readonly signal?: AbortSignal;
 }
 
+export interface AmbientNoiseState {
+  readonly enabled: boolean;
+  readonly noiseDegPerSec: number;
+  readonly effectiveFlipVelocityDegPerSec: number;
+  readonly effectiveFlipMinAngleDeg: number;
+}
+
 export interface FlipState {
   readonly status: ControllerStatus;
   readonly clutched: boolean;
@@ -280,6 +295,7 @@ export interface FlipState {
   readonly targetCount: number;
   readonly degradedGyro: boolean;
   readonly wakeLockActive: boolean;
+  readonly ambientNoise: AmbientNoiseState;
 }
 
 export interface FlipCommandDetail<TCommand extends string = DefaultFlipCommand> {
@@ -364,8 +380,60 @@ export interface GestureRecognizer {
   pushOrientation(sample: OrientationSample): readonly FlipGestureEvent[];
   setClutched(active: boolean): void;
   isDegradedGyro(): boolean;
+  getAmbientNoiseState?(): AmbientNoiseState;
   recalibrate(): void;
   reset(): void;
+}
+
+export type CalibrationPhase = 'light' | 'deep' | 'complete';
+
+export interface CalibrationSample {
+  readonly phase: 'light' | 'deep';
+  readonly type: FlipDirectionGestureType;
+  readonly peakVelocityDegPerSec: number;
+  readonly angleDeg: number;
+  readonly durationMs: number;
+  readonly timestamp: number;
+}
+
+export interface CalibrationOptions {
+  /** Number of comfortable light navigation flips to capture (default: 3) */
+  readonly lightSampleCount?: number;
+  /** Number of deliberate deep flips to capture (default: 2) */
+  readonly deepSampleCount?: number;
+  /** Require return stroke when capturing raw MotionSamples (default: true) */
+  readonly requireReturn?: boolean;
+}
+
+export interface CalibrationResult {
+  readonly thresholds: {
+    readonly flipVelocityDegPerSec: number;
+    readonly flipMaxVelocityDegPerSec: number;
+    readonly flipMinAngleDeg: number;
+    readonly flipMaxAngleDeg: number;
+  };
+  readonly drawerMagnitudeThreshold: number;
+  readonly separationQuality: 'good' | 'narrow';
+  readonly lightSamples: readonly CalibrationSample[];
+  readonly deepSamples: readonly CalibrationSample[];
+}
+
+export interface CalibrationProgress {
+  readonly phase: CalibrationPhase;
+  readonly lightCount: number;
+  readonly lightTarget: number;
+  readonly deepCount: number;
+  readonly deepTarget: number;
+  readonly lightSamples: readonly CalibrationSample[];
+  readonly deepSamples: readonly CalibrationSample[];
+  readonly result: CalibrationResult | null;
+}
+
+export interface CalibrationSession {
+  pushMotion(sample: MotionSample): CalibrationProgress;
+  pushGesture(event: FlipDirectionGestureEvent): CalibrationProgress;
+  getProgress(): CalibrationProgress;
+  reset(): CalibrationProgress;
 }
 
 export interface DomNavigator {

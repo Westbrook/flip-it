@@ -85,6 +85,13 @@ To keep the screen awake during hands-free navigation (similar to touch input), 
 - `detectCapabilities().hasWakeLock`: checks `navigator.wakeLock.request` availability.
 - Releases automatically on inactivity, `pause()`, `stop()`, `destroy()`, errors, or when the page becomes hidden.
 
+## Adaptive Noise Floor & Guided Calibration
+
+To adapt flip sensitivity to real handheld tremor and each user's natural wrist range without letting thresholds run away:
+
+- **Ambient noise floor (`adaptiveNoiseFloor`, default `false` in headless DSP):** Pass `{ gestures: { adaptiveNoiseFloor: true, adaptiveNoiseMargin: 2.2 } }` to track a rolling p90 window of non-flip angular motion and smoothly lift the effective velocity/angle floor within hard safety clamps (`adaptiveNoiseMaxVelocityBoostDegPerSec: 70`, `adaptiveNoiseMaxAngleBoostDeg: 8`). Live values are exposed on `controller.getState().ambientNoise` and `recognizer.getAmbientNoiseState?.()`.
+- **Guided calibration (`createCalibrationSession` / `computeCalibrationResult`):** Captures a short sequence of comfortable light flips (default `3`) and deliberate deep flips (default `2`) using a permissive recognizer, then derives clamped `flipVelocityDegPerSec`, `flipMaxVelocityDegPerSec`, `flipMinAngleDeg`, `flipMaxAngleDeg`, and a `drawerMagnitudeThreshold` with a `'good' | 'narrow'` separation rating.
+
 ## Scalar Flip Data
 
 Discrete flip events expose physical stroke telemetry (`magnitude`, `angleDeg`, `peakVelocityDegPerSec`, `durationMs`), allowing consumers to distinguish gentle flicks from assertive ones:

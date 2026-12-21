@@ -229,6 +229,22 @@ export function createVirtualSensorSource(options?: {
           frameIndex++;
         }
 
+        if (simOptions?.includeReturn !== false) {
+          const returnRate = Math.max(70, targetPeakVel * 0.55);
+          for (let i = 0; i < 2; i++) {
+            const ts = startTs + frameIndex * FRAME_INTERVAL_MS;
+            endTs = ts;
+            emitMotionFrame(activeHandlers, {
+              acceleration: { ...NEUTRAL_ACCEL },
+              accelerationIncludingGravity: { ...UPRIGHT_GRAVITY },
+              rotationRate: rotationForDirection(gesture, -returnRate),
+              intervalMs: FRAME_INTERVAL_MS,
+              timestamp: ts,
+            });
+            frameIndex++;
+          }
+        }
+
         for (let i = 0; i < 5; i++) {
           const ts = startTs + frameIndex * FRAME_INTERVAL_MS;
           endTs = ts;

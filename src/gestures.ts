@@ -41,7 +41,7 @@ const DEFAULT_THRESHOLDS: ResolvedThresholds = {
   flipMaxAngleDeg: 50,
   peakCaptureWindowMs: 160,
   flipCooldownMs: 320,
-  requireReturn: false,
+  requireReturn: true,
   returnWindowMs: 360,
   axisDominanceRatio: 1.3,
   backTapImpulseMps2: 5.5,

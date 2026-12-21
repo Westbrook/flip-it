@@ -7,10 +7,14 @@ import '@en-reve/elements/define/dialog.js';
 import '@en-reve/elements/define/drawer.js';
 import '@en-reve/elements/define/popover.js';
 import '@en-reve/elements/define/progress-bar.js';
+import '@en-reve/elements/define/segmented-control.js';
+import '@en-reve/elements/define/segmented-item.js';
 import '@en-reve/elements/define/select.js';
 import '@en-reve/elements/define/select-option.js';
 import '@en-reve/elements/define/slider.js';
 import '@en-reve/elements/define/switch.js';
+import '@en-reve/elements/define/toggle-button.js';
+import '@en-reve/elements/define/toolbar.js';
 
 import {
   type ClutchMode,
@@ -34,22 +38,27 @@ type EnProgressBarEl = HTMLElement & { value: number; max: number };
 type EnSelectEl = HTMLElement & { value: string };
 type EnSliderEl = HTMLElement & { value: number };
 type EnSwitchEl = HTMLElement & { checked: boolean };
-type EnOverlayEl = HTMLElement & { open: boolean; hide?: (reason?: string) => string };
+type EnToggleButtonEl = HTMLElement & { pressed: boolean | 'mixed' };
+type EnAccordionItemEl = HTMLElement & { open: boolean; headingLevel: number };
+type EnOverlayEl = HTMLElement & {
+  open: boolean;
+  hide?: (reason?: string) => string;
+  updateComplete?: Promise<unknown>;
+};
 type EnChangeDetail<T> = { previous: T; proposed: T; reason: string };
 type PinnedDockEl = HTMLElement & { showPopover?: () => void; hidePopover?: () => void };
 
 /**
- * Custom Web Component inside an open Shadow DOM that demonstrates production
- * mode-toggled local interception of bubbling, composed `flip-command` and
- * `flip-activate` events.
+ * Custom Web Component inside an open Shadow DOM that composes En Reve's
+ * `<en-slider>` and `<en-badge>` to demonstrate mode-toggled local interception
+ * of bubbling, composed `flip-command` and `flip-activate` events.
  */
 class FlipSliderElement extends HTMLElement {
   private value = Number(this.getAttribute('value') ?? 50);
   private scrubbing = false;
-  private readonly rangeEl: HTMLInputElement;
-  private readonly valueEl: HTMLElement;
+  private readonly rangeEl: EnSliderEl;
   private readonly hintEl: HTMLElement;
-  private readonly modeEl: HTMLElement;
+  private readonly modeEl: EnBadgeEl;
 
   constructor() {
     super();
@@ -64,44 +73,36 @@ class FlipSliderElement extends HTMLElement {
           border: 1px solid var(--en-color-line, #d5dbe8);
           border-radius: 0;
           padding: 16px 18px;
-          transition: border-color 180ms cubic-bezier(0.23, 1, 0.32, 1), background-color 180ms cubic-bezier(0.23, 1, 0.32, 1);
+          transition:
+            border-color 180ms cubic-bezier(0.23, 1, 0.32, 1),
+            background-color 180ms cubic-bezier(0.23, 1, 0.32, 1);
         }
         .head {
           display: flex;
           justify-content: space-between;
           align-items: center;
           gap: 12px;
+          margin-bottom: 8px;
+        }
+        .title {
           font-size: 0.875rem;
           font-weight: 600;
-          margin-bottom: 10px;
+          color: var(--en-color-text, #0b1020);
         }
-        .mode-pill {
-          display: inline-block;
-          font-family: var(--en-font-metadata-family, system-ui, sans-serif);
-          font-size: 0.68rem;
-          text-transform: uppercase;
-          letter-spacing: 0.06em;
-          padding: 2px 7px;
-          border-radius: 0;
-          border: 1px solid var(--en-color-line, #d5dbe8);
-          background: var(--en-color-surface, #ffffff);
-          color: var(--en-color-text-muted, #475569);
-          transition: background-color 180ms cubic-bezier(0.23, 1, 0.32, 1), color 180ms cubic-bezier(0.23, 1, 0.32, 1), border-color 180ms cubic-bezier(0.23, 1, 0.32, 1);
+        en-badge {
+          font-family: var(--en-font-data-family, monospace);
+          font-weight: 500;
+          --en-badge-radius: 0px;
         }
-        .mode-pill[data-scrubbing="true"] {
-          color: var(--en-color-on-action, #ffffff);
-          background: var(--en-color-action, #1d4ed8);
-          border-color: var(--en-color-action, #1d4ed8);
+        en-slider {
+          display: block;
+          --en-control-radius: 0px;
         }
-        input[type="range"] {
-          width: 100%;
-          accent-color: var(--en-color-action, #1d4ed8);
-        }
-        input[data-flip-active="true"] {
+        en-slider[data-flip-active-within="true"] {
           outline: 2px solid var(--en-color-focus, #1d4ed8);
           outline-offset: 4px;
         }
-        input[data-flip-active="true"][data-scrubbing="true"] {
+        en-slider[data-flip-active-within="true"][data-scrubbing="true"] {
           outline-color: var(--en-color-action, #1d4ed8);
         }
         small {
@@ -111,32 +112,36 @@ class FlipSliderElement extends HTMLElement {
           margin-top: 8px;
         }
         @media (prefers-reduced-motion: reduce) {
-          .wrap, .mode-pill { transition: none; }
+          .wrap {
+            transition: none;
+          }
         }
       </style>
       <div class="wrap">
         <div class="head">
-          <span>Volume <span id="mode" class="mode-pill" data-scrubbing="false">Navigate</span></span>
-          <strong id="val" style="font-variant-numeric: tabular-nums">${this.value}%</strong>
+          <span class="title">Volume</span>
+          <en-badge id="mode" variant="neutral" size="small">Navigate</en-badge>
         </div>
-        <input id="range" type="range" min="0" max="100" value="${this.value}" aria-label="Shadow volume slider" />
+        <en-slider id="range" label="Volume (%)" min="0" max="100" step="1" value="${this.value}" show-value></en-slider>
         <small id="hint">Activate to toggle scrub mode.</small>
       </div>
     `;
-    const range = shadow.getElementById('range');
-    const val = shadow.getElementById('val');
+    const range = shadow.getElementById('range') as EnSliderEl | null;
     const hint = shadow.getElementById('hint');
-    const mode = shadow.getElementById('mode');
-    if (!(range instanceof HTMLInputElement) || !val || !hint || !mode) {
+    const mode = shadow.getElementById('mode') as EnBadgeEl | null;
+    if (!range || !hint || !mode) {
       throw new Error('Failed to initialize FlipSliderElement');
     }
     this.rangeEl = range;
-    this.valueEl = val;
     this.hintEl = hint;
     this.modeEl = mode;
 
-    this.rangeEl.addEventListener('input', () => {
-      this.setValue(Number(this.rangeEl.value));
+    this.rangeEl.addEventListener('en-change', (event) => {
+      if (event.defaultPrevented) return;
+      const detail = (event as CustomEvent<EnChangeDetail<number>>).detail;
+      const next =
+        typeof detail?.proposed === 'number' ? detail.proposed : Number(this.rangeEl.value);
+      this.setValue(next, false);
     });
 
     this.rangeEl.addEventListener('flip-activate', (event) => {
@@ -160,32 +165,36 @@ class FlipSliderElement extends HTMLElement {
           : 0.4;
       const step = Math.max(2, Math.round(mag * 30));
       const delta = command === 'next' ? step : -step;
-      this.setValue(this.value + delta);
-      this.hintEl.textContent = `Scrubbed ${delta > 0 ? '+' : ''}${delta}% (mag ${Math.round(mag * 100)}%). Activate or flip ↑ to exit.`;
+      this.setValue(this.value + delta, true);
+      this.hintEl.textContent = `Scrubbed ${delta > 0 ? '+' : ''}${delta}% (${Math.round(mag * 100)}%). Activate or flip ↑ to exit.`;
     });
 
     const observer = new MutationObserver(() => {
-      if (this.scrubbing && this.rangeEl.getAttribute('data-flip-active') !== 'true') {
+      if (this.scrubbing && this.rangeEl.getAttribute('data-flip-active-within') !== 'true') {
         this.setScrubbing(false);
       }
     });
-    observer.observe(this.rangeEl, { attributes: true, attributeFilter: ['data-flip-active'] });
+    observer.observe(this.rangeEl, {
+      attributes: true,
+      attributeFilter: ['data-flip-active-within'],
+    });
   }
 
   private setScrubbing(next: boolean): void {
     this.scrubbing = next;
     this.rangeEl.dataset.scrubbing = String(next);
-    this.modeEl.dataset.scrubbing = String(next);
+    this.modeEl.variant = next ? 'accent' : 'neutral';
     this.modeEl.textContent = next ? 'Scrubbing' : 'Navigate';
     this.hintEl.textContent = next
-      ? 'Scrub mode ON: flip ←/→ to adjust volume. Activate or flip ↑ to exit.'
-      : 'Flip ←/→ navigates past freely. Activate (flip ↓ / double-tap) to toggle scrub mode.';
+      ? 'Flip ←/→ to adjust. Activate or flip ↑ to exit.'
+      : 'Activate to toggle scrub mode.';
   }
 
-  private setValue(next: number): void {
+  private setValue(next: number, writeElement: boolean): void {
     this.value = Math.max(0, Math.min(100, next));
-    this.rangeEl.value = String(this.value);
-    this.valueEl.textContent = `${this.value}%`;
+    if (writeElement) {
+      this.rangeEl.value = this.value;
+    }
   }
 }
 
@@ -245,12 +254,12 @@ interface TuningState {
 
 const DEFAULT_TUNING: TuningState = {
   flipVelocityDegPerSec: 80,
-  flipMaxVelocityDegPerSec: 420,
+  flipMaxVelocityDegPerSec: 370,
   flipMinAngleDeg: 10,
-  flipMaxAngleDeg: 65,
+  flipMaxAngleDeg: 58,
   peakCaptureWindowMs: 160,
   flipCooldownMs: 320,
-  requireReturn: false,
+  requireReturn: true,
   returnWindowMs: 360,
   axisDominanceRatio: 1.3,
   backTapImpulseMps2: 5.5,
@@ -273,7 +282,7 @@ const DEFAULT_TUNING: TuningState = {
   pauseOnHidden: true,
   dispatchDomEvents: true,
   preferGenericSensors: false,
-  drawerMagnitudeThreshold: 0.92,
+  drawerMagnitudeThreshold: 0.88,
   scrollIntoView: true,
 };
 
@@ -314,7 +323,8 @@ const SWITCH_KEYS: Array<keyof TuningState> = [
 ];
 
 const statusLine = document.getElementById('status-line');
-const themeToggleBtn = document.getElementById('theme-toggle-btn');
+const siteHeader = document.querySelector<HTMLElement>('.site-header');
+const themeToggleBtn = document.getElementById('theme-toggle-btn') as EnToggleButtonEl | null;
 const capBadges = document.getElementById('capability-badges');
 const enableBtn = document.getElementById('enable-btn');
 const recalibrateBtn = document.getElementById('recalibrate-btn');
@@ -323,6 +333,7 @@ const sourceToggleBtn = document.getElementById('source-toggle-btn');
 const modeSelect = document.getElementById('mode-select') as EnSelectEl | null;
 const clutchSelect = document.getElementById('clutch-select') as EnSelectEl | null;
 const focusStrategySelect = document.getElementById('tune-focusStrategy') as EnSelectEl | null;
+const drawerThresholdNote = document.getElementById('drawer-threshold-note');
 const resetTuningBtn = document.getElementById('reset-tuning-btn');
 const tiltDot = document.getElementById('tilt-dot');
 const mGesture = document.getElementById('m-gesture');
@@ -351,7 +362,7 @@ const pinnedBarTitle = document.getElementById('pinned-bar-title');
 const pinnedModeSelect = document.getElementById('pinned-mode-select') as EnSelectEl | null;
 const pinnedClearBtn = document.getElementById('pinned-clear-btn');
 const pinnedContent = document.getElementById('pinned-content');
-const simClutchBtn = document.getElementById('sim-clutch-btn');
+const simClutchBtn = document.getElementById('sim-clutch-btn') as EnToggleButtonEl | null;
 const openDialogBtn = document.getElementById('open-dialog-btn');
 const demoDialog = document.getElementById('demo-dialog') as EnOverlayEl | null;
 const demoPopover = document.getElementById('demo-popover') as EnOverlayEl | null;
@@ -362,6 +373,195 @@ const dialogLiveStatus = document.getElementById('dialog-live-status');
 const popoverLiveStatus = document.getElementById('popover-live-status');
 
 type DirectionKey = 'flip-left' | 'flip-right' | 'flip-up' | 'flip-down';
+type OverlayKind = 'drawer' | 'dialog' | 'popover';
+
+const EASE_OUT = 'cubic-bezier(0.23, 1, 0.32, 1)';
+const EASE_DRAWER = 'cubic-bezier(0.32, 0.72, 0, 1)';
+const overlayAnims = new WeakMap<HTMLElement, Animation>();
+let dockAnim: Animation | null = null;
+const pulseTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+function prefersReducedMotion(): boolean {
+  return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+}
+
+function getOverlaySurface(overlay: EnOverlayEl): HTMLElement | null {
+  return overlay.shadowRoot?.querySelector<HTMLElement>('[part="surface"]') ?? null;
+}
+
+function getDrawerOffscreenTransform(drawer: HTMLElement): string {
+  const placement = drawer.getAttribute('placement') ?? 'right';
+  if (placement === 'left') return 'translate3d(-100%, 0, 0)';
+  if (placement === 'right') return 'translate3d(100%, 0, 0)';
+  if (placement === 'top') return 'translate3d(0, -100%, 0)';
+  return 'translate3d(0, 100%, 0)';
+}
+
+function animateOverlayIn(overlay: EnOverlayEl | null, kind: OverlayKind): void {
+  if (!overlay || prefersReducedMotion()) return;
+  const run = () => {
+    const surface = getOverlaySurface(overlay);
+    if (!surface || typeof surface.animate !== 'function' || !overlay.open) return;
+    overlayAnims.get(overlay)?.cancel();
+    const keyframes =
+      kind === 'drawer'
+        ? [
+            { transform: getDrawerOffscreenTransform(overlay) },
+            { transform: 'translate3d(0, 0, 0)' },
+          ]
+        : kind === 'dialog'
+          ? [
+              { transform: 'translate3d(0, 16px, 0) scale(0.96)', opacity: 0 },
+              { transform: 'translate3d(0, 0, 0) scale(1)', opacity: 1 },
+            ]
+          : [
+              { transform: 'translate3d(0, -6px, 0) scale(0.96)', opacity: 0 },
+              { transform: 'translate3d(0, 0, 0) scale(1)', opacity: 1 },
+            ];
+    const anim = surface.animate(keyframes, {
+      duration: kind === 'drawer' ? 380 : kind === 'dialog' ? 300 : 200,
+      easing: kind === 'popover' ? EASE_OUT : EASE_DRAWER,
+    });
+    overlayAnims.set(overlay, anim);
+    void anim.finished.finally(() => {
+      if (overlayAnims.get(overlay) === anim) overlayAnims.delete(overlay);
+    });
+  };
+  if (overlay.updateComplete) {
+    void overlay.updateComplete.then(() => requestAnimationFrame(run));
+  } else {
+    requestAnimationFrame(run);
+  }
+}
+
+function animateOverlayOut(overlay: EnOverlayEl | null, kind: OverlayKind): void {
+  if (!overlay) return;
+  if (overlay.dataset.closing === 'true') return;
+  const surface = getOverlaySurface(overlay);
+  if (
+    !surface ||
+    typeof surface.animate !== 'function' ||
+    prefersReducedMotion() ||
+    !overlay.open
+  ) {
+    overlay.open = false;
+    queueMicrotask(() => {
+      controller?.refreshTargets();
+      renderState();
+    });
+    return;
+  }
+  overlay.dataset.closing = 'true';
+  overlayAnims.get(overlay)?.cancel();
+  const keyframes =
+    kind === 'drawer'
+      ? [{ transform: 'translate3d(0, 0, 0)' }, { transform: getDrawerOffscreenTransform(overlay) }]
+      : kind === 'dialog'
+        ? [
+            { transform: 'translate3d(0, 0, 0) scale(1)', opacity: 1 },
+            { transform: 'translate3d(0, 12px, 0) scale(0.96)', opacity: 0 },
+          ]
+        : [
+            { transform: 'translate3d(0, 0, 0) scale(1)', opacity: 1 },
+            { transform: 'translate3d(0, -6px, 0) scale(0.96)', opacity: 0 },
+          ];
+  const anim = surface.animate(keyframes, {
+    duration: kind === 'drawer' ? 240 : kind === 'dialog' ? 200 : 140,
+    easing: EASE_OUT,
+    fill: 'forwards',
+  });
+  overlayAnims.set(overlay, anim);
+  void anim.finished
+    .catch(() => {})
+    .finally(() => {
+      anim.cancel();
+      if (overlayAnims.get(overlay) === anim) overlayAnims.delete(overlay);
+      delete overlay.dataset.closing;
+      overlay.open = false;
+      queueMicrotask(() => {
+        controller?.refreshTargets();
+        renderState();
+      });
+    });
+}
+
+function pulseGestureCell(direction: DirectionKey): void {
+  if (prefersReducedMotion()) return;
+  const cell = document.querySelector<HTMLElement>(`[data-gesture-cell="${direction}"]`);
+  if (!cell) return;
+  const prev = pulseTimers.get(direction);
+  if (prev) clearTimeout(prev);
+  cell.dataset.pulse = direction;
+  pulseTimers.set(
+    direction,
+    setTimeout(() => {
+      delete cell.dataset.pulse;
+      pulseTimers.delete(direction);
+    }, 260),
+  );
+}
+
+function getScrollInsets(): { top: number; bottom: number } {
+  const top = Math.ceil(Math.max(0, siteHeader?.getBoundingClientRect().bottom ?? 0)) + 16;
+  let bottom = 24;
+  if (pinnedDock && !pinnedDock.hidden) {
+    const dockRect = pinnedDock.getBoundingClientRect();
+    bottom = Math.ceil(Math.max(dockRect.height, window.innerHeight - dockRect.top)) + 24;
+  }
+  return { top, bottom };
+}
+
+function ensureTargetVisible(
+  el: HTMLElement | null | undefined,
+  behaviorOverride?: ScrollBehavior,
+): void {
+  if (!tuning.scrollIntoView || !el?.isConnected) return;
+  let scrollTarget: HTMLElement = el;
+  while (true) {
+    const host = getShadowHost(scrollTarget);
+    if (host instanceof HTMLElement) {
+      scrollTarget = host;
+    } else {
+      break;
+    }
+  }
+  const behavior: ScrollBehavior = behaviorOverride ?? (prefersReducedMotion() ? 'auto' : 'smooth');
+  const inOverlay = scrollTarget.closest('en-dialog, en-drawer, en-popover') !== null;
+  if (inOverlay) {
+    try {
+      scrollTarget.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior });
+    } catch {
+      scrollTarget.scrollIntoView();
+    }
+    return;
+  }
+  try {
+    scrollTarget.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'auto' });
+  } catch {
+    scrollTarget.scrollIntoView();
+  }
+  const rect = scrollTarget.getBoundingClientRect();
+  const insets = getScrollInsets();
+  const bottomLimit = window.innerHeight - insets.bottom;
+  if (rect.top < insets.top) {
+    window.scrollBy({ top: rect.top - insets.top, behavior });
+  } else if (rect.bottom > bottomLimit) {
+    window.scrollBy({ top: rect.bottom - bottomLimit, behavior });
+  }
+}
+
+function updateScrollInsets(): void {
+  const { top, bottom } = getScrollInsets();
+  document.documentElement.style.setProperty('--scroll-inset-top', `${top}px`);
+  document.documentElement.style.setProperty('--scroll-inset-bottom', `${bottom}px`);
+}
+
+if (typeof ResizeObserver !== 'undefined') {
+  const insetObserver = new ResizeObserver(() => updateScrollInsets());
+  if (siteHeader) insetObserver.observe(siteHeader);
+  if (pinnedDock) insetObserver.observe(pinnedDock);
+}
+updateScrollInsets();
 
 interface EdgeDrawerEntry {
   readonly id: string;
@@ -430,10 +630,18 @@ function setOverlayLiveStatus(text: string): void {
 function openEdgeDrawer(direction: DirectionKey, gesture: FlipDirectionGestureEvent): void {
   const entry = edgeDrawers[direction];
   if (!entry.el) return;
+  delete entry.el.dataset.closing;
   if (entry.metaEl) {
     entry.metaEl.textContent = `mag=${Math.round(gesture.magnitude * 100)}% · peak=${Math.round(gesture.peakVelocityDegPerSec)}°/s · angle=${gesture.angleDeg.toFixed(1)}° · ${Math.round(gesture.durationMs)} ms`;
   }
   entry.el.open = true;
+  animateOverlayIn(entry.el, 'drawer');
+  queueMicrotask(() => {
+    controller?.refreshTargets();
+    raisePinnedDock();
+    controller?.dispatch('next');
+    renderState();
+  });
 }
 
 function setBadge(el: EnBadgeEl | null, text: string, variant: EnBadgeVariant): void {
@@ -442,18 +650,20 @@ function setBadge(el: EnBadgeEl | null, text: string, variant: EnBadgeVariant): 
   el.variant = variant;
 }
 
-// Theme switcher (paired light/dark En Reve appearance boundary)
+// Theme switcher (En Reve en-toggle-button driving paired light/dark appearance)
 function syncThemeButtonLabel(): void {
   if (!themeToggleBtn) return;
-  const current = document.documentElement.getAttribute('data-en-appearance') ?? 'light';
-  themeToggleBtn.textContent = current === 'dark' ? 'Light Mode' : 'Dark Mode';
+  const isDark = document.documentElement.getAttribute('data-en-appearance') === 'dark';
+  themeToggleBtn.pressed = isDark;
+  themeToggleBtn.textContent = isDark ? 'Light' : 'Dark';
 }
 
-themeToggleBtn?.addEventListener('click', () => {
-  const current = document.documentElement.getAttribute('data-en-appearance') ?? 'light';
-  const next = current === 'dark' ? 'light' : 'dark';
-  document.documentElement.setAttribute('data-en-appearance', next);
-  syncThemeButtonLabel();
+themeToggleBtn?.addEventListener('en-change', (event) => {
+  if (event.defaultPrevented) return;
+  const detail = (event as CustomEvent<EnChangeDetail<boolean | 'mixed'>>).detail;
+  const nextDark = detail?.proposed === true;
+  document.documentElement.setAttribute('data-en-appearance', nextDark ? 'dark' : 'light');
+  themeToggleBtn.textContent = nextDark ? 'Light' : 'Dark';
 });
 syncThemeButtonLabel();
 
@@ -507,40 +717,106 @@ function raisePinnedDock(): void {
   }
 }
 
+function hidePinnedDockNow(): void {
+  if (!pinnedDock) return;
+  if (typeof pinnedDock.hidePopover === 'function') {
+    try {
+      pinnedDock.hidePopover();
+    } catch {
+      // Ignore if not currently open
+    }
+  }
+  pinnedDock.hidden = true;
+  updateScrollInsets();
+}
+
 function applyPinMode(next: PinMode): void {
+  const wasOff = pinMode === 'off';
   pinMode = next;
   if (pinModeSelect) pinModeSelect.value = next;
   if (pinnedModeSelect) pinnedModeSelect.value = next === 'off' ? 'toast' : next;
 
   if (!pinnedDock) return;
+  dockAnim?.cancel();
+  dockAnim = null;
+
   if (next === 'off') {
-    if (typeof pinnedDock.hidePopover === 'function') {
-      try {
-        pinnedDock.hidePopover();
-      } catch {
-        // Ignore if not currently open
-      }
+    if (
+      !wasOff &&
+      !pinnedDock.hidden &&
+      !prefersReducedMotion() &&
+      typeof pinnedDock.animate === 'function'
+    ) {
+      const anim = pinnedDock.animate(
+        [
+          { transform: 'translate3d(0, 0, 0)', opacity: 1 },
+          { transform: 'translate3d(0, 100%, 0)', opacity: 0 },
+        ],
+        { duration: 220, easing: EASE_OUT, fill: 'forwards' },
+      );
+      dockAnim = anim;
+      void anim.finished
+        .catch(() => {})
+        .finally(() => {
+          anim.cancel();
+          if (dockAnim === anim) dockAnim = null;
+          if (pinMode === 'off') hidePinnedDockNow();
+        });
+      return;
     }
-    pinnedDock.hidden = true;
+    hidePinnedDockNow();
     return;
   }
 
   pinnedDock.hidden = false;
   if (pinnedBarTitle) {
-    pinnedBarTitle.textContent =
-      next === 'toast' ? 'Latest Event (tap to disclose)' : 'Pinned Full Event Log';
+    pinnedBarTitle.textContent = next === 'toast' ? 'Latest Event' : 'Pinned Log';
   }
   raisePinnedDock();
   renderPinnedDock();
+  updateScrollInsets();
+  requestAnimationFrame(() => {
+    updateScrollInsets();
+    ensureTargetVisible(controller?.getState().activeTarget?.element, 'auto');
+  });
+  if (wasOff && !prefersReducedMotion() && typeof pinnedDock.animate === 'function') {
+    const anim = pinnedDock.animate(
+      [
+        { transform: 'translate3d(0, 100%, 0)', opacity: 0.6 },
+        { transform: 'translate3d(0, 0, 0)', opacity: 1 },
+      ],
+      { duration: 320, easing: EASE_DRAWER },
+    );
+    dockAnim = anim;
+    void anim.finished.finally(() => {
+      if (dockAnim === anim) dockAnim = null;
+      updateScrollInsets();
+      ensureTargetVisible(controller?.getState().activeTarget?.element, 'auto');
+    });
+  }
 }
 
-function createLogItemElement(entry: LogEntry, openByDefault = false): HTMLDetailsElement {
-  const details = document.createElement('details');
-  details.className = 'log-item';
-  details.dataset.logId = String(entry.id);
-  if (openByDefault) details.open = true;
+function createLogItemElement(
+  entry: LogEntry,
+  openByDefault = false,
+  fresh = false,
+): EnAccordionItemEl {
+  const item = document.createElement('en-accordion-item') as EnAccordionItemEl;
+  item.className = 'log-item';
+  item.headingLevel = 3;
+  item.dataset.logId = String(entry.id);
+  if (openByDefault) item.open = true;
+  if (fresh) {
+    item.dataset.fresh = 'true';
+    setTimeout(() => {
+      delete item.dataset.fresh;
+    }, 240);
+  }
 
-  const summary = document.createElement('summary');
+  const row = document.createElement('span');
+  row.slot = 'label';
+  row.className = 'log-row';
+
   const timeEl = document.createElement('span');
   timeEl.className = 'log-time';
   timeEl.textContent = entry.time;
@@ -557,42 +833,46 @@ function createLogItemElement(entry: LogEntry, openByDefault = false): HTMLDetai
   outEl.className = `log-outcome ${entry.outcomeStatus}`;
   outEl.textContent = entry.expectedShort;
 
-  summary.append(timeEl, typeEl, sumEl, outEl);
+  row.append(timeEl, typeEl, sumEl, outEl);
 
   const detailBox = document.createElement('div');
   detailBox.className = 'log-detail';
   const expectedP = document.createElement('p');
-  expectedP.style.margin = '0';
   expectedP.textContent = entry.expectedDetail;
   const pre = document.createElement('pre');
   pre.textContent = JSON.stringify(entry.raw, null, 2);
   detailBox.append(expectedP, pre);
 
-  details.append(summary, detailBox);
-  return details;
+  item.append(row, detailBox);
+  item.addEventListener('en-change', () => {
+    queueMicrotask(() => updateScrollInsets());
+  });
+  return item;
 }
 
 function renderPinnedDock(): void {
   if (!pinnedContent || pinMode === 'off') return;
   if (logEntries.length === 0) {
-    pinnedContent.innerHTML =
-      '<p class="compact-note" style="padding: 4px 2px">No events yet. Trigger a flip or simulator action.</p>';
+    pinnedContent.innerHTML = '<p class="compact-note" style="padding: 4px 2px">No events yet.</p>';
+    updateScrollInsets();
     return;
   }
   if (pinMode === 'toast') {
     const latest = logEntries[0];
     if (!latest) return;
     pinnedContent.innerHTML = '';
-    pinnedContent.append(createLogItemElement(latest, false));
+    pinnedContent.append(createLogItemElement(latest, false, true));
+    updateScrollInsets();
     return;
   }
   const wrap = document.createElement('div');
   wrap.className = 'pinned-drawer-list';
   for (const entry of logEntries.slice(0, 40)) {
-    wrap.append(createLogItemElement(entry, false));
+    wrap.append(createLogItemElement(entry, false, false));
   }
   pinnedContent.innerHTML = '';
   pinnedContent.append(wrap);
+  updateScrollInsets();
 }
 
 function pushLog(entry: Omit<LogEntry, 'id' | 'time'>): void {
@@ -607,7 +887,7 @@ function pushLog(entry: Omit<LogEntry, 'id' | 'time'>): void {
   if (logEntries.length > 80) logEntries.length = 80;
 
   if (logEl) {
-    logEl.prepend(createLogItemElement(full, false));
+    logEl.prepend(createLogItemElement(full, false, true));
     while (logEl.children.length > 80) {
       logEl.lastElementChild?.remove();
     }
@@ -619,6 +899,14 @@ function clearLogs(): void {
   logEntries.length = 0;
   if (logEl) logEl.innerHTML = '';
   renderPinnedDock();
+}
+
+function syncDerivedTuningDisplays(): void {
+  if (drawerThresholdNote) {
+    drawerThresholdNote.textContent = `Drawers require ≥ ${Math.round(tuning.drawerMagnitudeThreshold * 100)}% flip`;
+  }
+  if (barAngle) barAngle.max = tuning.flipMaxAngleDeg;
+  if (barVel) barVel.max = tuning.flipMaxVelocityDegPerSec;
 }
 
 function syncTuningUI(): void {
@@ -639,6 +927,7 @@ function syncTuningUI(): void {
   if (focusStrategySelect) {
     focusStrategySelect.value = tuning.focusStrategy;
   }
+  syncDerivedTuningDisplays();
 }
 
 function renderState(): void {
@@ -892,10 +1181,13 @@ function mountController(
     };
 
     if ('angleDeg' in g) {
+      if (isFlipDirectionGesture(g)) {
+        pulseGestureCell(g.type);
+      }
       if (mAngle) mAngle.textContent = `${g.angleDeg.toFixed(1)}°`;
-      if (barAngle) barAngle.value = Math.min(55, g.angleDeg);
+      if (barAngle) barAngle.value = Math.min(tuning.flipMaxAngleDeg, g.angleDeg);
       if (mVel) mVel.textContent = `${Math.round(g.peakVelocityDegPerSec)} deg/s`;
-      if (barVel) barVel.value = Math.min(350, g.peakVelocityDegPerSec);
+      if (barVel) barVel.value = Math.min(tuning.flipMaxVelocityDegPerSec, g.peakVelocityDegPerSec);
       if (mDur) {
         mDur.textContent = `${Math.round(g.durationMs)} ms · (${lastTilt.x.toFixed(2)}, ${lastTilt.y.toFixed(2)})`;
       }
@@ -920,7 +1212,12 @@ function mountController(
       if (mAngle) mAngle.textContent = '—';
       if (barAngle) barAngle.value = 0;
       if (mVel) mVel.textContent = `${g.peakImpulseMps2.toFixed(1)} m/s²`;
-      if (barVel) barVel.value = Math.min(350, (g.peakImpulseMps2 / 15) * 350);
+      if (barVel) {
+        barVel.value = Math.min(
+          tuning.flipMaxVelocityDegPerSec,
+          (g.peakImpulseMps2 / 15) * tuning.flipMaxVelocityDegPerSec,
+        );
+      }
       setOverlayLiveStatus(`${g.type} (z=${g.peakImpulseMps2.toFixed(1)} m/s²)`);
       pushLog({
         kind: 'gesture',
@@ -1027,17 +1324,6 @@ function mountController(
 
   controller.addEventListener('flip-targetchange', (e) => {
     const next = e.detail.current;
-    if (tuning.scrollIntoView && next) {
-      try {
-        next.element.scrollIntoView({
-          block: 'nearest',
-          inline: 'nearest',
-          behavior: 'smooth',
-        });
-      } catch {
-        next.element.scrollIntoView();
-      }
-    }
     pushLog({
       kind: 'target',
       type: 'flip-targetchange',
@@ -1053,6 +1339,11 @@ function mountController(
       },
     });
     renderState();
+    ensureTargetVisible(next?.element);
+    requestAnimationFrame(() => {
+      updateScrollInsets();
+      ensureTargetVisible(controller?.getState().activeTarget?.element, 'auto');
+    });
   });
 
   renderState();
@@ -1108,6 +1399,13 @@ for (const key of SLIDER_KEYS) {
     const detail = (event as CustomEvent<EnChangeDetail<number>>).detail;
     const nextVal = typeof detail?.proposed === 'number' ? detail.proposed : Number(el.value);
     (tuning as unknown as Record<string, number | boolean | string>)[key] = nextVal;
+    if (
+      key === 'drawerMagnitudeThreshold' ||
+      key === 'flipMaxAngleDeg' ||
+      key === 'flipMaxVelocityDegPerSec'
+    ) {
+      syncDerivedTuningDisplays();
+    }
     if (key !== 'drawerMagnitudeThreshold') {
       scheduleRebuildFromTuning();
     }
@@ -1307,46 +1605,54 @@ for (const btn of document.querySelectorAll<HTMLElement>('[data-sim]')) {
     } else {
       virtualSource.simulateGesture(gesture, { magnitude });
     }
-    if (tuning.requireReturn && isFlip) {
-      const returnRate = Math.max(40, tuning.flipVelocityDegPerSec * 0.9);
-      const rotationRate =
-        gesture === 'flip-right'
-          ? { alpha: 0, beta: -returnRate, gamma: 0 }
-          : gesture === 'flip-left'
-            ? { alpha: 0, beta: returnRate, gamma: 0 }
-            : gesture === 'flip-down'
-              ? { alpha: -returnRate, beta: 0, gamma: 0 }
-              : { alpha: returnRate, beta: 0, gamma: 0 };
-      for (let i = 0; i < 3; i++) {
+    if (isFlip) {
+      if (tuning.requireReturn) {
+        const returnRate = Math.max(40, tuning.flipVelocityDegPerSec * 0.9);
+        const rotationRate =
+          gesture === 'flip-right'
+            ? { alpha: 0, beta: -returnRate, gamma: 0 }
+            : gesture === 'flip-left'
+              ? { alpha: 0, beta: returnRate, gamma: 0 }
+              : gesture === 'flip-down'
+                ? { alpha: -returnRate, beta: 0, gamma: 0 }
+                : { alpha: returnRate, beta: 0, gamma: 0 };
+        for (let i = 0; i < 3; i++) {
+          simClockMs += 16;
+          virtualSource.emitMotion({
+            rotationRate,
+            accelerationIncludingGravity: { x: 0, y: 9.8, z: 0 },
+            intervalMs: 16,
+            timestamp: simClockMs,
+          });
+        }
+      }
+      // Always emit 5 neutral tail frames (80ms) to clear REBOUND_NEUTRAL_HOLD_MS (60ms)
+      for (let i = 0; i < 5; i++) {
         simClockMs += 16;
         virtualSource.emitMotion({
-          rotationRate,
+          rotationRate: { alpha: 0, beta: 0, gamma: 0 },
           accelerationIncludingGravity: { x: 0, y: 9.8, z: 0 },
           intervalMs: 16,
           timestamp: simClockMs,
         });
       }
-      simClockMs += 16;
-      virtualSource.emitMotion({
-        rotationRate: { alpha: 0, beta: 0, gamma: 0 },
-        accelerationIncludingGravity: { x: 0, y: 9.8, z: 0 },
-        intervalMs: 16,
-        timestamp: simClockMs,
-      });
     }
   });
 }
 
-simClutchBtn?.addEventListener('click', async () => {
+simClutchBtn?.addEventListener('en-change', async (event) => {
+  if (event.defaultPrevented) return;
+  const detail = (event as CustomEvent<EnChangeDetail<boolean | 'mixed'>>).detail;
   await ensureVirtualStarted();
-  simClutched = !simClutched;
+  simClutched = detail?.proposed === true;
+  simClutchBtn.pressed = simClutched;
   virtualSource.emitClutch({
     active: simClutched,
     handedness: 'right',
     clientX: 320,
     clientY: 600,
   });
-  simClutchBtn.textContent = `Sim Clutch: ${simClutched ? 'ON' : 'OFF'}`;
+  simClutchBtn.textContent = simClutched ? 'Clutch: ON' : 'Clutch';
 });
 
 document.getElementById('sim-tilt-tl')?.addEventListener('click', async () => {
@@ -1401,7 +1707,7 @@ pinnedModeSelect?.addEventListener('en-change', (event) => {
 });
 
 // En Reve Overlay Controls & Ownership
-function wireOverlayDismiss(overlay: EnOverlayEl | null, label: string): void {
+function wireOverlayDismiss(overlay: EnOverlayEl | null, label: string, kind: OverlayKind): void {
   if (!overlay) return;
   overlay.addEventListener('flip-command', (event) => {
     if (event.detail.command !== 'dismiss') return;
@@ -1410,23 +1716,27 @@ function wireOverlayDismiss(overlay: EnOverlayEl | null, label: string): void {
     if (typeof overlay.hide === 'function') {
       outcome = overlay.hide('close-request');
     } else {
-      overlay.open = false;
+      animateOverlayOut(overlay, kind);
+      outcome = 'closing';
     }
-    queueMicrotask(() => {
-      controller?.refreshTargets();
-      renderState();
-    });
+    const closing = overlay.dataset.closing === 'true' || outcome === 'closing';
+    if (!closing) {
+      queueMicrotask(() => {
+        controller?.refreshTargets();
+        renderState();
+      });
+    }
     pushLog({
       kind: 'info',
       type: 'overlay-dismiss',
-      summary: `${label} dismiss (${outcome})`,
-      expectedShort: outcome === 'canceled' ? '→ Vetoed by en-change' : '→ Closed ✓',
+      summary: `${label} dismiss (${closing ? 'closing' : outcome})`,
+      expectedShort: closing || outcome !== 'canceled' ? '→ Closed ✓' : '→ Vetoed by en-change',
       expectedDetail:
-        outcome === 'canceled'
+        !closing && outcome === 'canceled'
           ? `Expected: En Reve overlay ${label} requested hide('close-request') and an en-change listener canceled dismissal.`
-          : `Expected: En Reve overlay ${label} handled flip-command "dismiss" via cancelable hide('close-request').`,
-      outcomeStatus: outcome === 'canceled' ? 'warn' : 'ok',
-      raw: { overlay: label, outcome },
+          : `Expected: En Reve overlay ${label} handled flip-command "dismiss" via cancelable hide('close-request') and animated closed.`,
+      outcomeStatus: closing || outcome !== 'canceled' ? 'ok' : 'warn',
+      raw: { overlay: label, outcome: closing ? 'closing' : outcome },
     });
   });
 
@@ -1434,6 +1744,15 @@ function wireOverlayDismiss(overlay: EnOverlayEl | null, label: string): void {
     if (event.defaultPrevented) return;
     const detail = (event as CustomEvent<EnChangeDetail<boolean>>).detail;
     const isOpen = typeof detail?.proposed === 'boolean' ? detail.proposed : overlay.open;
+    if (!isOpen && overlay.open && !overlay.dataset.closing && !prefersReducedMotion()) {
+      event.preventDefault();
+      animateOverlayOut(overlay, kind);
+      return;
+    }
+    if (isOpen) {
+      delete overlay.dataset.closing;
+      animateOverlayIn(overlay, kind);
+    }
     queueMicrotask(() => {
       controller?.refreshTargets();
       if (isOpen && overlay.open) {
@@ -1445,9 +1764,20 @@ function wireOverlayDismiss(overlay: EnOverlayEl | null, label: string): void {
   });
 }
 
+function requestOverlayClose(overlay: EnOverlayEl | null, kind: OverlayKind): void {
+  if (!overlay) return;
+  if (typeof overlay.hide === 'function') {
+    overlay.hide('close-button');
+  } else {
+    animateOverlayOut(overlay, kind);
+  }
+}
+
 openDialogBtn?.addEventListener('click', () => {
   if (!demoDialog) return;
+  delete demoDialog.dataset.closing;
   demoDialog.open = true;
+  animateOverlayIn(demoDialog, 'dialog');
   if (dialogLiveStatus) dialogLiveStatus.textContent = 'Dialog open — try Flip ↑ (flick top away)';
   raisePinnedDock();
   queueMicrotask(() => {
@@ -1458,7 +1788,7 @@ openDialogBtn?.addEventListener('click', () => {
 });
 
 dialogCloseBtn?.addEventListener('click', () => {
-  if (demoDialog) demoDialog.open = false;
+  requestOverlayClose(demoDialog, 'dialog');
 });
 
 dialogActionBtn?.addEventListener('click', () => {
@@ -1485,21 +1815,21 @@ demoPopover?.addEventListener('en-change', (event) => {
 });
 
 popoverDismissBtn?.addEventListener('click', () => {
-  if (demoPopover) demoPopover.open = false;
+  requestOverlayClose(demoPopover, 'popover');
 });
 
 for (const closeBtn of document.querySelectorAll<HTMLElement>('[data-close-drawer]')) {
   closeBtn.addEventListener('click', () => {
     const id = closeBtn.dataset.closeDrawer;
     const drawer = id ? (document.getElementById(id) as EnOverlayEl | null) : null;
-    if (drawer) drawer.open = false;
+    requestOverlayClose(drawer, 'drawer');
   });
 }
 
-wireOverlayDismiss(demoDialog, '#demo-dialog');
-wireOverlayDismiss(demoPopover, '#demo-popover');
+wireOverlayDismiss(demoDialog, '#demo-dialog', 'dialog');
+wireOverlayDismiss(demoPopover, '#demo-popover', 'popover');
 for (const entry of Object.values(edgeDrawers)) {
-  wireOverlayDismiss(entry.el, `#${entry.id}`);
+  wireOverlayDismiss(entry.el, `#${entry.id}`, 'drawer');
 }
 
 // Scalar-gated directional edge drawers
@@ -1583,7 +1913,7 @@ document.body.addEventListener('flip-activate', (event) => {
   });
 });
 
-for (const card of document.querySelectorAll<HTMLButtonElement>('[data-card]')) {
+for (const card of document.querySelectorAll<HTMLElement>('[data-card]')) {
   let count = 0;
   card.addEventListener('click', () => {
     count += 1;
@@ -1595,7 +1925,7 @@ for (const card of document.querySelectorAll<HTMLButtonElement>('[data-card]')) 
       type: 'dom-click',
       summary: `${label} (${count}×)`,
       expectedShort: '→ Handled ✓',
-      expectedDetail: `Expected: Native click fired on card "${label}".`,
+      expectedDetail: `Expected: Click event fired on tile "${label}".`,
       outcomeStatus: 'ok',
       raw: { target: label, count },
     });
@@ -1609,12 +1939,12 @@ pushLog({
   type: 'ready',
   summary: 'Ready — flip-arch theme',
   expectedShort: '→ Use Sim or IMU',
-  expectedDetail:
-    'Expected: En Reve UI with flip-arch sharp light/dark theme. Drawers require ≥ 92% flip.',
+  expectedDetail: `Expected: En Reve UI with flip-arch sharp light/dark theme. Drawers require ≥ ${Math.round(tuning.drawerMagnitudeThreshold * 100)}% flip.`,
   outcomeStatus: 'info',
   raw: {
     version: '0.1.0',
     theme: 'flip-arch',
     drawerMagnitudeThreshold: tuning.drawerMagnitudeThreshold,
+    requireReturn: tuning.requireReturn,
   },
 });

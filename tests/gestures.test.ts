@@ -78,7 +78,7 @@ function feedFlipPulse(
 describe('createGestureRecognizer', () => {
   describe('peak-capture scalar wrist flips', () => {
     it('recognizes all 4 flip directions according to W3C axes conventions', () => {
-      const recognizer = createGestureRecognizer();
+      const recognizer = createGestureRecognizer({ requireReturn: false });
 
       const right = feedFlipPulse(recognizer, {
         axis: 'beta',
@@ -117,7 +117,7 @@ describe('createGestureRecognizer', () => {
     });
 
     it('differentiates small vs large flips monotonically with bounded [0, 1] magnitude', () => {
-      const recognizer = createGestureRecognizer();
+      const recognizer = createGestureRecognizer({ requireReturn: false });
 
       // Small flip just above floor (110 deg/s, ~13.7 deg)
       const small = feedFlipPulse(recognizer, {
@@ -155,7 +155,7 @@ describe('createGestureRecognizer', () => {
     });
 
     it('rejects micro-jitter below flipMinAngleDeg', () => {
-      const recognizer = createGestureRecognizer();
+      const recognizer = createGestureRecognizer({ requireReturn: false });
       // 120 deg/s for 1 frame (16ms) = 1.92 deg < 10 deg default
       const emitted = feedFlipPulse(recognizer, {
         axis: 'beta',
@@ -166,7 +166,7 @@ describe('createGestureRecognizer', () => {
     });
 
     it('finalizes stroke when primary axis reverses sign or window elapses, and handles dt jumps', () => {
-      const recognizer = createGestureRecognizer({ peakCaptureWindowMs: 90 });
+      const recognizer = createGestureRecognizer({ peakCaptureWindowMs: 90, requireReturn: false });
 
       // Constant velocity over > 90ms window triggers condition 3 (timestamp - start >= 90)
       const byWindow = feedFlipPulse(recognizer, {
@@ -218,7 +218,7 @@ describe('createGestureRecognizer', () => {
 
   describe('rebound-lock state machine', () => {
     it('suppresses opposite pulse during cooldown and slow return, allowing once neutral hold completes', () => {
-      const recognizer = createGestureRecognizer();
+      const recognizer = createGestureRecognizer({ requireReturn: false });
 
       // Fire flip-right ending around t=64
       const first = feedFlipPulse(recognizer, {
@@ -281,7 +281,7 @@ describe('createGestureRecognizer', () => {
     });
 
     it('unlocks opposite flip immediately after cooldown when neutral hold completed during cooldown', () => {
-      const recognizer = createGestureRecognizer();
+      const recognizer = createGestureRecognizer({ requireReturn: false });
 
       const first = feedFlipPulse(recognizer, {
         axis: 'beta',
@@ -634,7 +634,7 @@ describe('createGestureRecognizer', () => {
 
   describe('degraded gyro-less fallback, pushOrientation fallback, and reset()', () => {
     it('sets isDegradedGyro() === true when rotationRate is null and emits coarse flip from gravity delta', () => {
-      const recognizer = createGestureRecognizer();
+      const recognizer = createGestureRecognizer({ requireReturn: false });
       expect(recognizer.isDegradedGyro()).toBe(false);
 
       // Simulate a brisk right roll across 5 frames starting from flat (0, 0, 9.8)
@@ -991,12 +991,11 @@ describe('createGestureRecognizer', () => {
     });
   });
 
-  describe('opt-in requireReturn', () => {
-    it('suppresses one-way outbound flicks when no return stroke occurs', () => {
+  describe('default requireReturn', () => {
+    it('requires a return stroke by default and suppresses one-way outbound flicks', () => {
       const recognizer = createGestureRecognizer({
         flipVelocityDegPerSec: 60,
         flipMinAngleDeg: 3,
-        requireReturn: true,
         returnWindowMs: 300,
       });
 
@@ -1018,11 +1017,10 @@ describe('createGestureRecognizer', () => {
       expect(idle).toHaveLength(0);
     });
 
-    it('emits flip when followed by a return stroke within returnWindowMs and blocks opposite rebound', () => {
+    it('emits flip by default when followed by a return stroke within returnWindowMs', () => {
       const recognizer = createGestureRecognizer({
         flipVelocityDegPerSec: 60,
         flipMinAngleDeg: 3,
-        requireReturn: true,
         returnWindowMs: 300,
       });
 
@@ -1046,11 +1044,27 @@ describe('createGestureRecognizer', () => {
       expect(confirmed[0]?.durationMs).toBeGreaterThanOrEqual(160);
     });
 
+    it('allows opting out via requireReturn: false', () => {
+      const recognizer = createGestureRecognizer({
+        flipVelocityDegPerSec: 60,
+        flipMinAngleDeg: 3,
+        requireReturn: false,
+      });
+
+      const outbound = feedFlipPulse(recognizer, {
+        axis: 'beta',
+        rates: [120, 180, 180, 80, 0],
+        startTs: 0,
+        intervalMs: 20,
+      });
+      expect(outbound).toHaveLength(1);
+      expect(outbound[0]?.type).toBe('flip-right');
+    });
+
     it('confirms immediately on a crisp sign reversal frame and ignores expired returns', () => {
       const recognizer = createGestureRecognizer({
         flipVelocityDegPerSec: 80,
         flipMinAngleDeg: 3,
-        requireReturn: true,
         returnWindowMs: 200,
       });
 
@@ -1090,6 +1104,7 @@ describe('createGestureRecognizer', () => {
         flipVelocityDegPerSec: 80,
         flipMinAngleDeg: 10,
         axisDominanceRatio: 1.3,
+        requireReturn: false,
       });
 
       // Frame 1: beta (roll) barely crosses 80 deg/s first (90 vs 70).
@@ -1131,6 +1146,7 @@ describe('createGestureRecognizer', () => {
         flipVelocityDegPerSec: 80,
         flipMinAngleDeg: 10,
         axisDominanceRatio: 1.3,
+        requireReturn: false,
       });
       const rejected = diagonalFrames.flatMap((r, i) =>
         flipEvents(
@@ -1150,6 +1166,7 @@ describe('createGestureRecognizer', () => {
         flipVelocityDegPerSec: 80,
         flipMinAngleDeg: 10,
         axisDominanceRatio: 1,
+        requireReturn: false,
       });
       const accepted = diagonalFrames.flatMap((r, i) =>
         flipEvents(
@@ -1172,6 +1189,7 @@ describe('createGestureRecognizer', () => {
         flipMinAngleDeg: 10,
         flipCooldownMs: 120,
         axisDominanceRatio: 1.3,
+        requireReturn: false,
       });
 
       // First flip: flip-right (locks opposite: flip-left until neutral hold)

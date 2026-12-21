@@ -178,7 +178,7 @@ export interface GestureThresholds {
   readonly peakCaptureWindowMs?: number;
   /** Refractory and rebound-lock window after a discrete flip in ms (default: 320) */
   readonly flipCooldownMs?: number;
-  /** Require an outbound flick followed by a return motion before emitting a flip (default: false) */
+  /** Require an outbound flick followed by a return motion before emitting a flip (default: true) */
   readonly requireReturn?: boolean;
   /** Max window in ms after an outbound flip peak to detect the return motion (default: 360) */
   readonly returnWindowMs?: number;
@@ -386,6 +386,8 @@ export interface SimulateGestureOptions {
   readonly peakImpulseMps2?: number;
   /** Delay between taps for double-back-tap in ms */
   readonly doubleTapDelayMs?: number;
+  /** Emit an opposite-sign return stroke after outbound flip frames (default: true) */
+  readonly includeReturn?: boolean;
 }
 
 export interface VirtualSensorSource extends SensorSource {

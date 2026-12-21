@@ -177,7 +177,7 @@ describe('createVirtualSensorSource', () => {
 
         source.simulateGesture(gesture, { magnitude: mag });
 
-        expect(motions.length).toBeGreaterThanOrEqual(10);
+        expect(motions.length).toBeGreaterThanOrEqual(12);
 
         // Last 5 frames must be neutral
         const neutralTail = motions.slice(-5);
@@ -188,7 +188,16 @@ describe('createVirtualSensorSource', () => {
           expect(frame.intervalMs).toBe(16);
         }
 
-        const activeFrames = motions.slice(0, -5);
+        // Preceding 2 frames must be opposite-sign return stroke by default
+        const returnFrames = motions.slice(-7, -5);
+        for (const frame of returnFrames) {
+          const rate = frame.rotationRate;
+          expect(rate).not.toBeNull();
+          const val = axis === 'beta' ? (rate?.beta ?? 0) : (rate?.alpha ?? 0);
+          expect(Math.sign(val)).toBe(-sign);
+        }
+
+        const activeFrames = motions.slice(0, -7);
         const signedRates = activeFrames.map((frame) => {
           const rate = frame.rotationRate;
           expect(rate).not.toBeNull();
@@ -213,7 +222,7 @@ describe('createVirtualSensorSource', () => {
         const peak = Math.max(...absRates);
         expect(peak).toBeCloseTo(expectedPeakVel, 5);
 
-        // Tail drops below 65% of peak before neutral frames
+        // Tail drops below 65% of peak before return/neutral frames
         const lastActiveRate = absRates.at(-1);
         expect(lastActiveRate).toBeDefined();
         expect(lastActiveRate ?? Number.POSITIVE_INFINITY).toBeLessThan(0.65 * peak);
@@ -227,7 +236,7 @@ describe('createVirtualSensorSource', () => {
       },
     );
 
-    it('honors magnitude clamping and explicit peakVelocityDegPerSec / angleDeg overrides', () => {
+    it('honors magnitude clamping, explicit overrides, and includeReturn: false', () => {
       const source = createVirtualSensorSource();
       const { motions, handlers } = collectSamples();
       source.start(handlers);
@@ -238,7 +247,7 @@ describe('createVirtualSensorSource', () => {
         angleDeg: 18,
       });
 
-      const active = motions.slice(0, -5);
+      const active = motions.slice(0, -7);
       const peak = Math.max(...active.map((m) => m.rotationRate?.beta ?? 0));
       const angle = active.reduce(
         (sum, m) => sum + (m.rotationRate?.beta ?? 0) * (m.intervalMs / 1000),
@@ -249,9 +258,22 @@ describe('createVirtualSensorSource', () => {
       expect(peak).toBeCloseTo(250, 5);
       expect(angle).toBeCloseTo(18, 4);
 
+      // includeReturn: false omits the 2 opposite-sign return frames
+      motions.length = 0;
+      source.simulateGesture('flip-right', {
+        timestamp: 2000,
+        peakVelocityDegPerSec: 250,
+        angleDeg: 18,
+        includeReturn: false,
+      });
+      const outboundOnly = motions.slice(0, -5);
+      for (const m of outboundOnly) {
+        expect(Math.sign(m.rotationRate?.beta ?? 0)).toBe(1);
+      }
+
       // Clamps out-of-range magnitude (e.g. > 1 -> 1.0)
       motions.length = 0;
-      source.simulateGesture('flip-left', { magnitude: 5 });
+      source.simulateGesture('flip-left', { magnitude: 5, includeReturn: false });
       const clampedActive = motions.slice(0, -5);
       const clampedPeak = Math.max(
         ...clampedActive.map((m) => Math.abs(m.rotationRate?.beta ?? 0)),

@@ -41,8 +41,8 @@
       }
 
       html {
-        scroll-padding-top: 72px;
-        scroll-padding-bottom: 160px;
+        scroll-padding-top: var(--scroll-inset-top, 76px);
+        scroll-padding-bottom: var(--scroll-inset-bottom, 40px);
       }
 
       body {
@@ -70,17 +70,20 @@
         outline-offset: 3px;
         position: relative;
         z-index: 3;
-        scroll-margin-top: 72px;
-        scroll-margin-bottom: 160px;
+        scroll-margin-top: var(--scroll-inset-top, 76px);
+        scroll-margin-bottom: var(--scroll-inset-bottom, 40px);
       }
 
       en-accordion-item[data-flip-active-within='true']::part(control) {
         outline: 2px solid var(--en-color-focus);
         outline-offset: -2px;
+        scroll-margin-top: var(--scroll-inset-top, 76px);
+        scroll-margin-bottom: var(--scroll-inset-bottom, 40px);
       }
 
       /* Sharp En Reve component overrides */
-      en-button {
+      en-button,
+      en-toggle-button {
         --en-button-radius: 2px;
         --en-button-shadow: none;
         --en-button-press-duration: 130ms;
@@ -96,9 +99,19 @@
 
       en-select,
       en-slider,
-      en-switch {
+      en-switch,
+      en-segmented-control {
         --en-control-radius: 0px;
         --en-input-radius: 0px;
+      }
+
+      en-segmented-control {
+        display: block;
+        max-width: 100%;
+      }
+
+      en-segmented-control::part(options) {
+        flex-wrap: wrap;
       }
 
       en-progress-bar {
@@ -109,90 +122,40 @@
         --en-progress-track-color: var(--en-color-line);
       }
 
-      /* Architectural full-edge slide transitions for drawers & overlays */
-      en-drawer {
-        --en-overlay-radius: 0px;
-        --en-dialog-enter-duration: var(--dur-drawer-enter);
-        --en-dialog-exit-duration: var(--dur-drawer-exit);
-        --en-dialog-enter-ease: var(--ease-drawer);
-        --en-dialog-exit-ease: var(--ease-out);
-      }
-
+      /* WAAPI owns drawer/dialog/popover surface transitions across all browsers (incl. iOS Safari) */
+      en-drawer,
       en-dialog {
         --en-overlay-radius: 0px;
-        --en-dialog-enter-duration: var(--dur-dialog-enter);
-        --en-dialog-exit-duration: var(--dur-dialog-exit);
-        --en-dialog-enter-ease: var(--ease-drawer);
-        --en-dialog-exit-ease: var(--ease-out);
+        --en-dialog-enter-duration: 0ms;
+        --en-dialog-exit-duration: 0ms;
       }
 
       en-popover {
         --en-overlay-radius: 0px;
-        --en-popup-enter-duration: 200ms;
-        --en-popup-exit-duration: 140ms;
-        --en-popup-enter-ease: var(--ease-out);
-        --en-popup-exit-ease: var(--ease-out);
+        --en-popup-enter-duration: 0ms;
+        --en-popup-exit-duration: 0ms;
       }
 
-      @supports (transition-behavior: allow-discrete) and (overlay: auto) {
-        en-drawer::part(surface) {
-          transition:
-            translate var(--dur-drawer-exit) var(--ease-out),
-            display var(--dur-drawer-exit) allow-discrete,
-            overlay var(--dur-drawer-exit) allow-discrete;
+      @keyframes log-slide-in {
+        from {
+          opacity: 0;
+          transform: translate3d(0, -6px, 0);
         }
-
-        en-drawer[open]::part(surface) {
-          translate: 0 0;
-          transition:
-            translate var(--dur-drawer-enter) var(--ease-drawer),
-            display var(--dur-drawer-enter) allow-discrete,
-            overlay var(--dur-drawer-enter) allow-discrete;
-        }
-
-        en-drawer[placement='left']::part(surface) {
-          translate: -100% 0;
-        }
-        en-drawer[placement='right']::part(surface) {
-          translate: 100% 0;
-        }
-        en-drawer[placement='top']::part(surface) {
-          translate: 0 -100%;
-        }
-        en-drawer[placement='bottom']::part(surface) {
-          translate: 0 100%;
-        }
-
-        en-drawer[placement='left'][open]::part(surface),
-        en-drawer[placement='right'][open]::part(surface),
-        en-drawer[placement='top'][open]::part(surface),
-        en-drawer[placement='bottom'][open]::part(surface) {
-          translate: 0 0;
-        }
-
-        @starting-style {
-          en-drawer[placement='left'][open]::part(surface) {
-            translate: -100% 0;
-          }
-          en-drawer[placement='right'][open]::part(surface) {
-            translate: 100% 0;
-          }
-          en-drawer[placement='top'][open]::part(surface) {
-            translate: 0 -100%;
-          }
-          en-drawer[placement='bottom'][open]::part(surface) {
-            translate: 0 100%;
-          }
+        to {
+          opacity: 1;
+          transform: translate3d(0, 0, 0);
         }
       }
 
       @media (prefers-reduced-motion: reduce) {
         body,
-        en-drawer::part(surface),
         .crosshair-dot,
-        .target-tile,
-        .log-summary {
+        .gesture-cell,
+        .target-tile {
           transition: none;
+        }
+        .log-item[data-fresh='true'] {
+          animation: none;
         }
       }
 
@@ -202,7 +165,7 @@
         min-height: 100vh;
         display: flex;
         flex-direction: column;
-        padding-bottom: calc(env(safe-area-inset-bottom, 24px) + 120px);
+        padding-bottom: calc(env(safe-area-inset-bottom, 24px) + var(--scroll-inset-bottom, 40px) + 32px);
       }
 
       .band {
@@ -330,7 +293,10 @@
       }
 
       .hero-actions {
-        display: flex;
+        display: block;
+      }
+
+      .hero-actions::part(base) {
         flex-wrap: wrap;
         gap: 8px;
       }
@@ -351,6 +317,28 @@
         border-right: 1px solid var(--en-color-line);
         border-bottom: 1px solid var(--en-color-line);
         background: var(--en-color-surface);
+        transition:
+          transform 220ms var(--ease-out),
+          background-color 200ms var(--ease-out),
+          border-color 200ms var(--ease-out);
+      }
+
+      .gesture-cell[data-pulse] {
+        background: var(--en-color-selected);
+        position: relative;
+        z-index: 2;
+      }
+      .gesture-cell[data-pulse='flip-left'] {
+        transform: translate3d(-6px, 0, 0);
+      }
+      .gesture-cell[data-pulse='flip-right'] {
+        transform: translate3d(6px, 0, 0);
+      }
+      .gesture-cell[data-pulse='flip-up'] {
+        transform: translate3d(0, -6px, 0);
+      }
+      .gesture-cell[data-pulse='flip-down'] {
+        transform: translate3d(0, 6px, 0);
       }
 
       .gesture-arrow {
@@ -652,32 +640,34 @@
       }
 
       .target-tile {
+        display: block;
         width: 100%;
+        --en-button-inline-size: 100%;
+        --en-button-radius: 0px;
+      }
+
+      .target-tile::part(control) {
+        justify-content: flex-start;
+        text-align: left;
+        padding: 20px;
+        border: 0;
+        border-right: 1px solid var(--en-color-line);
+        border-bottom: 1px solid var(--en-color-line);
+        border-radius: 0;
+        background: var(--en-color-surface);
+        color: var(--en-color-text);
+      }
+
+      .target-tile::part(control):hover {
+        background: var(--en-color-selected);
+      }
+
+      .target-tile::part(label) {
         display: flex;
         flex-direction: column;
         align-items: flex-start;
         gap: 4px;
-        padding: 20px;
-        text-align: left;
-        font: inherit;
-        color: var(--en-color-text);
-        background: var(--en-color-surface);
-        border: 0;
-        border-right: 1px solid var(--en-color-line);
-        border-bottom: 1px solid var(--en-color-line);
-        cursor: pointer;
-        touch-action: manipulation;
-        transition:
-          background-color 160ms var(--ease-out),
-          transform 130ms var(--ease-out);
-      }
-
-      .target-tile:hover {
-        background: var(--en-color-selected);
-      }
-
-      .target-tile:active {
-        transform: scale(0.985);
+        width: 100%;
       }
 
       .target-tile strong {
@@ -689,6 +679,7 @@
       .target-tile small {
         font-family: var(--en-font-data-family);
         font-size: 0.74rem;
+        font-weight: 400;
         color: var(--en-color-text-muted);
       }
 
@@ -731,12 +722,12 @@
 
       .tuning-grid {
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+        grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
         gap: 16px 24px;
         align-items: end;
       }
 
-      /* Event Log */
+      /* Event Log (standalone en-accordion-item rows) */
       .log-toolbar {
         display: flex;
         align-items: flex-end;
@@ -744,46 +735,56 @@
         gap: 10px;
       }
 
-      .log-toolbar en-select {
-        min-width: 140px;
+      .event-log {
+        max-height: 340px;
+        overflow-y: auto;
+        border-top: 1px solid var(--en-color-line);
+        -webkit-overflow-scrolling: touch;
       }
 
-      .event-log {
-        max-height: 320px;
+      .pinned-drawer-list {
+        max-height: 210px;
         overflow-y: auto;
         border-top: 1px solid var(--en-color-line);
         -webkit-overflow-scrolling: touch;
       }
 
       .log-item {
+        display: block;
+      }
+
+      .log-item[data-fresh='true'] {
+        animation: log-slide-in 180ms var(--ease-out);
+      }
+
+      .log-item::part(base) {
+        border: 0;
         border-bottom: 1px solid var(--en-color-line);
+        border-radius: 0;
         background: transparent;
       }
 
-      .log-item > summary {
-        list-style: none;
-        cursor: pointer;
-        user-select: none;
-        padding: 10px 4px;
-        display: flex;
-        flex-wrap: wrap;
-        align-items: baseline;
-        gap: 6px 12px;
+      .log-item::part(control) {
+        padding: 9px 6px;
+        gap: 10px;
+        text-align: left;
         font-family: var(--en-font-data-family);
         font-size: 0.78rem;
-        transition: background-color 140ms var(--ease-out);
+        font-weight: 400;
+        min-block-size: 36px;
       }
 
-      .log-item > summary:hover {
-        background: var(--en-color-surface-subtle);
+      .log-item::part(panel) {
+        padding: 0;
       }
 
-      .log-item > summary::-webkit-details-marker {
-        display: none;
-      }
-
-      .log-item[open] > summary {
-        background: var(--en-color-surface-subtle);
+      .log-row {
+        display: flex;
+        flex: 1 1 auto;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 4px 12px;
+        min-width: 0;
       }
 
       .log-time {
@@ -829,12 +830,12 @@
         font-size: 0.78rem;
       }
 
-      .log-expected {
+      .log-detail p {
         margin: 0 0 8px;
         font-weight: 600;
       }
 
-      .log-raw {
+      .log-detail pre {
         margin: 0;
         padding: 10px 12px;
         background: var(--en-color-canvas);
@@ -859,6 +860,7 @@
         box-shadow: var(--en-shadow-overlay);
         padding: 10px clamp(16px, 4vw, 48px) max(env(safe-area-inset-bottom, 10px), 10px);
         color: var(--en-color-text);
+        transform: translate3d(0, 0, 0);
       }
 
       .pinned-dock[hidden] {
@@ -935,9 +937,9 @@
             </div>
           </div>
           <div class="header-actions">
-            <en-button id="theme-toggle-btn" variant="ghost" size="small" aria-label="Toggle light or dark theme">
-              Dark Mode
-            </en-button>
+            <en-toggle-button id="theme-toggle-btn" variant="ghost" size="small" aria-label="Toggle dark mode">
+              Dark
+            </en-toggle-button>
             <en-button-group label="Header actions">
               <en-button id="corner-back" variant="secondary" size="small" aria-label="Top Back">
                 Back
@@ -957,33 +959,33 @@
             <p class="hero-lead">
               Subtle wrist flips move focus and activate controls. A deep flip opens edge drawers.
             </p>
-            <div class="hero-actions">
+            <en-toolbar class="hero-actions" label="Motion controls">
               <en-button id="enable-btn" variant="primary" size="medium">Enable Motion</en-button>
               <en-button id="source-toggle-btn" variant="secondary" size="medium">
                 Use Virtual Sim
               </en-button>
               <en-button id="recalibrate-btn" variant="secondary" size="medium">Recalibrate</en-button>
               <en-button id="stop-btn" variant="ghost" size="medium">Stop</en-button>
-            </div>
+            </en-toolbar>
           </div>
 
           <div class="gesture-matrix">
-            <div class="gesture-cell">
+            <div class="gesture-cell" data-gesture-cell="flip-left">
               <span class="gesture-arrow">←</span>
               <span class="gesture-name">Previous</span>
               <span class="gesture-desc">Deep flip opens right drawer</span>
             </div>
-            <div class="gesture-cell">
+            <div class="gesture-cell" data-gesture-cell="flip-right">
               <span class="gesture-arrow">→</span>
               <span class="gesture-name">Next</span>
               <span class="gesture-desc">Deep flip opens left drawer</span>
             </div>
-            <div class="gesture-cell">
+            <div class="gesture-cell" data-gesture-cell="flip-up">
               <span class="gesture-arrow">↑</span>
               <span class="gesture-name">Region / Dismiss</span>
               <span class="gesture-desc">Deep flip opens bottom drawer</span>
             </div>
-            <div class="gesture-cell">
+            <div class="gesture-cell" data-gesture-cell="flip-down">
               <span class="gesture-arrow">↓</span>
               <span class="gesture-name">Activate</span>
               <span class="gesture-desc">Deep flip opens top drawer</span>
@@ -1027,11 +1029,11 @@
                 </div>
                 <div class="metric-row">
                   <div class="metric-head"><span>Angle</span><strong id="m-angle">0.0°</strong></div>
-                  <en-progress-bar id="bar-angle" label="Flip angle" max="65" value="0"></en-progress-bar>
+                  <en-progress-bar id="bar-angle" label="Flip angle" max="58" value="0"></en-progress-bar>
                 </div>
                 <div class="metric-row">
                   <div class="metric-head"><span>Peak velocity</span><strong id="m-vel">0 deg/s</strong></div>
-                  <en-progress-bar id="bar-vel" label="Peak velocity" max="420" value="0"></en-progress-bar>
+                  <en-progress-bar id="bar-vel" label="Peak velocity" max="370" value="0"></en-progress-bar>
                 </div>
               </div>
             </div>
@@ -1059,38 +1061,38 @@
           <div>
             <div class="section-head">
               <h2 class="section-title">Simulator</h2>
-              <p class="section-note">Drawers require ≥ 92% flip</p>
+              <p id="drawer-threshold-note" class="section-note">Drawers require ≥ 88% flip</p>
             </div>
 
             <div class="select-grid">
-              <en-select id="mode-select" label="Mode" value="cycle">
-                <en-select-option value="cycle">cycle</en-select-option>
-                <en-select-option value="spatial">spatial</en-select-option>
-              </en-select>
+              <en-segmented-control id="mode-select" label="Mode" value="cycle">
+                <en-segmented-item value="cycle">Cycle</en-segmented-item>
+                <en-segmented-item value="spatial">Spatial</en-segmented-item>
+              </en-segmented-control>
 
-              <en-select id="clutch-select" label="Clutch" value="optional">
-                <en-select-option value="optional">optional (140ms)</en-select-option>
-                <en-select-option value="required">required</en-select-option>
-                <en-select-option value="disabled">disabled</en-select-option>
-              </en-select>
+              <en-segmented-control id="clutch-select" label="Clutch" value="optional">
+                <en-segmented-item value="optional">Optional</en-segmented-item>
+                <en-segmented-item value="required">Required</en-segmented-item>
+                <en-segmented-item value="disabled">Off</en-segmented-item>
+              </en-segmented-control>
             </div>
 
             <p class="sim-group-label">Light flip (navigate) · Deep flip (drawer)</p>
             <div class="sim-grid">
               <en-button variant="secondary" size="small" data-sim="flip-left" data-mag="0.25">Flip ←</en-button>
-              <en-button variant="secondary" size="small" data-sim="flip-left" data-mag="0.96">Deep ← Drawer</en-button>
+              <en-button variant="secondary" size="small" data-sim="flip-left" data-mag="0.94">Deep ← Drawer</en-button>
               <en-button variant="secondary" size="small" data-sim="flip-right" data-mag="0.25">Flip →</en-button>
-              <en-button variant="secondary" size="small" data-sim="flip-right" data-mag="0.96">Deep → Drawer</en-button>
+              <en-button variant="secondary" size="small" data-sim="flip-right" data-mag="0.94">Deep → Drawer</en-button>
               <en-button variant="secondary" size="small" data-sim="flip-up" data-mag="0.25">Flip ↑</en-button>
-              <en-button variant="secondary" size="small" data-sim="flip-up" data-mag="0.96">Deep ↑ Drawer</en-button>
+              <en-button variant="secondary" size="small" data-sim="flip-up" data-mag="0.94">Deep ↑ Drawer</en-button>
               <en-button variant="secondary" size="small" data-sim="flip-down" data-mag="0.25">Flip ↓</en-button>
-              <en-button variant="secondary" size="small" data-sim="flip-down" data-mag="0.96">Deep ↓ Drawer</en-button>
+              <en-button variant="secondary" size="small" data-sim="flip-down" data-mag="0.94">Deep ↓ Drawer</en-button>
               <en-button variant="ghost" size="small" data-sim="back-tap" data-mag="0.5">Back Tap</en-button>
               <en-button variant="ghost" size="small" data-sim="double-back-tap" data-mag="0.7">Double Tap</en-button>
             </div>
 
             <div class="sim-presets">
-              <en-button id="sim-clutch-btn" variant="secondary" size="small">Clutch: OFF</en-button>
+              <en-toggle-button id="sim-clutch-btn" variant="secondary" size="small">Clutch</en-toggle-button>
               <en-button id="sim-tilt-tl" variant="ghost" size="small">Tilt TL</en-button>
               <en-button id="sim-tilt-br" variant="ghost" size="small">Tilt BR</en-button>
               <en-button id="sim-tilt-zero" variant="ghost" size="small">Neutral</en-button>
@@ -1119,22 +1121,22 @@
               <h2 class="section-title">Targets</h2>
             </div>
             <div class="cards-grid">
-              <button type="button" class="target-tile" data-card="Inbox">
+              <en-button variant="secondary" class="target-tile" data-card="Inbox">
                 <strong>Inbox</strong>
                 <small>0× activated</small>
-              </button>
-              <button type="button" class="target-tile" data-card="Compose">
+              </en-button>
+              <en-button variant="secondary" class="target-tile" data-card="Compose">
                 <strong>Compose</strong>
                 <small>0× activated</small>
-              </button>
-              <button type="button" class="target-tile" data-card="Settings">
+              </en-button>
+              <en-button variant="secondary" class="target-tile" data-card="Settings">
                 <strong>Settings</strong>
                 <small>0× activated</small>
-              </button>
-              <button type="button" class="target-tile" data-card="Archive">
+              </en-button>
+              <en-button variant="secondary" class="target-tile" data-card="Archive">
                 <strong>Archive</strong>
                 <small>0× activated</small>
-              </button>
+              </en-button>
             </div>
 
             <div class="control-row">
@@ -1166,18 +1168,24 @@
                 </div>
 
                 <div class="tuning-group">
-                  <h3>Flip &amp; Drawer Separation</h3>
+                  <h3>Drawer / Deep Flip</h3>
+                  <div class="tuning-grid">
+                    <en-slider id="tune-drawerMagnitudeThreshold" label="Drawer threshold (0–1)" min="0.5" max="0.98" step="0.02" value="0.88" show-value></en-slider>
+                    <en-slider id="tune-flipMaxVelocityDegPerSec" label="Deep flip velocity ceiling (°/s)" min="200" max="750" step="10" value="370" show-value></en-slider>
+                    <en-slider id="tune-flipMaxAngleDeg" label="Deep flip angle ceiling (°)" min="25" max="110" step="1" value="58" show-value></en-slider>
+                  </div>
+                </div>
+
+                <div class="tuning-group">
+                  <h3>Flip Gestures</h3>
                   <div class="tuning-grid">
                     <en-slider id="tune-flipVelocityDegPerSec" label="flipVelocityDegPerSec (°/s)" min="20" max="250" step="5" value="80" show-value></en-slider>
-                    <en-slider id="tune-flipMaxVelocityDegPerSec" label="flipMaxVelocityDegPerSec (°/s)" min="200" max="750" step="10" value="420" show-value></en-slider>
                     <en-slider id="tune-flipMinAngleDeg" label="flipMinAngleDeg (°)" min="2" max="35" step="1" value="10" show-value></en-slider>
-                    <en-slider id="tune-flipMaxAngleDeg" label="flipMaxAngleDeg (°)" min="25" max="110" step="1" value="65" show-value></en-slider>
-                    <en-slider id="tune-drawerMagnitudeThreshold" label="drawerMagnitudeThreshold (0–1)" min="0.5" max="0.98" step="0.02" value="0.92" show-value></en-slider>
                     <en-slider id="tune-peakCaptureWindowMs" label="peakCaptureWindowMs (ms)" min="60" max="320" step="10" value="160" show-value></en-slider>
                     <en-slider id="tune-flipCooldownMs" label="flipCooldownMs (ms)" min="100" max="800" step="10" value="320" show-value></en-slider>
                     <en-slider id="tune-returnWindowMs" label="returnWindowMs (ms)" min="150" max="800" step="20" value="360" show-value></en-slider>
                     <en-slider id="tune-axisDominanceRatio" label="axisDominanceRatio (×)" min="1" max="2.5" step="0.05" value="1.3" show-value></en-slider>
-                    <en-switch id="tune-requireReturn" label="requireReturn"></en-switch>
+                    <en-switch id="tune-requireReturn" label="requireReturn" checked></en-switch>
                   </div>
                 </div>
 
@@ -1199,7 +1207,7 @@
                     <en-slider id="tune-autoRecalibrateDelayMs" label="autoRecalibrateDelayMs (ms)" min="0" max="4000" step="100" value="1200" show-value></en-slider>
                     <en-slider id="tune-autoRecalibrateVelocityDegPerSec" label="autoRecalibrateVelocityDegPerSec (°/s)" min="5" max="45" step="1" value="18" show-value></en-slider>
                     <en-slider id="tune-autoRecalibrateRadiusDeg" label="autoRecalibrateRadiusDeg (°)" min="1" max="15" step="0.5" value="4" show-value></en-slider>
-                    <en-switch id="tune-autoRecalibrateWhileClutched" label="autoRecalibrateWhileClutched"></en-switch>
+                    <en-switch id="tune-autoRecalibrateWhileClutched" label="Recalibrate while clutched"></en-switch>
                   </div>
                 </div>
 
@@ -1209,10 +1217,10 @@
                     <en-slider id="tune-holdDelayMs" label="clutch.holdDelayMs (ms)" min="0" max="500" step="10" value="140" show-value></en-slider>
                     <en-slider id="tune-scrollStepPx" label="navigator.scrollStepPx (px)" min="60" max="600" step="20" value="240" show-value></en-slider>
                     <en-slider id="tune-watchdogTimeoutMs" label="watchdogTimeoutMs (ms)" min="0" max="5000" step="100" value="1500" show-value></en-slider>
-                    <en-select id="tune-focusStrategy" label="focusStrategy" value="attribute">
-                      <en-select-option value="attribute">attribute</en-select-option>
-                      <en-select-option value="native-focus">native-focus</en-select-option>
-                    </en-select>
+                    <en-segmented-control id="tune-focusStrategy" label="focusStrategy" value="attribute">
+                      <en-segmented-item value="attribute">Attribute</en-segmented-item>
+                      <en-segmented-item value="native-focus">Native</en-segmented-item>
+                    </en-segmented-control>
                     <en-switch id="tune-viewportOnly" label="viewportOnly"></en-switch>
                     <en-switch id="tune-tiltScroll" label="tiltScroll"></en-switch>
                     <en-switch id="tune-scrollIntoView" label="scrollIntoView" checked></en-switch>
@@ -1233,11 +1241,11 @@
           <div class="section-head">
             <h2 class="section-title">Event Log</h2>
             <div class="log-toolbar">
-              <en-select id="pin-mode-select" label="Pin" size="small" value="off">
-                <en-select-option value="off">Off</en-select-option>
-                <en-select-option value="toast">Toast</en-select-option>
-                <en-select-option value="drawer">Full Log</en-select-option>
-              </en-select>
+              <en-segmented-control id="pin-mode-select" label="Pin" value="off">
+                <en-segmented-item value="off">Off</en-segmented-item>
+                <en-segmented-item value="toast">Toast</en-segmented-item>
+                <en-segmented-item value="drawer">Log</en-segmented-item>
+              </en-segmented-control>
               <en-button id="clear-log-btn" variant="secondary" size="small">Clear</en-button>
             </div>
           </div>
@@ -1250,11 +1258,11 @@
       <div class="pinned-bar">
         <span id="pinned-bar-title" class="pinned-bar-title">Latest Event</span>
         <div class="row">
-          <en-select id="pinned-mode-select" label="Pinned mode" size="small" value="toast">
-            <en-select-option value="toast">Toast</en-select-option>
-            <en-select-option value="drawer">Full Log</en-select-option>
-            <en-select-option value="off">Unpin</en-select-option>
-          </en-select>
+          <en-segmented-control id="pinned-mode-select" label="Pin" value="toast">
+            <en-segmented-item value="toast">Toast</en-segmented-item>
+            <en-segmented-item value="drawer">Log</en-segmented-item>
+            <en-segmented-item value="off">Off</en-segmented-item>
+          </en-segmented-control>
           <en-button id="pinned-clear-btn" variant="secondary" size="small">Clear</en-button>
         </div>
       </div>

@@ -145,7 +145,31 @@ document.body.addEventListener('flip-activate', (event) => {
 });
 ```
 
-To require an outbound-and-return flick (reducing false positives at very soft thresholds), enable `gestures: { requireReturn: true, returnWindowMs: 360 }`.
+To opt out of the default outbound-and-return flick requirement (for example, when testing single-stroke flicks), set `gestures: { requireReturn: false }`. By default, `requireReturn` is `true` with `returnWindowMs: 360`.
+
+## Keeping Focus Visible (Top & Bottom Scroll Margins)
+
+When stepping focus automatically across a page that has a sticky header or a bottom-pinned toast/drawer, reserve both top and bottom scroll insets so the highlighted target never slides behind fixed chrome:
+
+```css
+:root {
+  --scroll-inset-top: 72px;
+  --scroll-inset-bottom: 24px; /* Update dynamically when a toast/dock is visible */
+}
+
+html {
+  scroll-padding-top: var(--scroll-inset-top);
+  scroll-padding-bottom: var(--scroll-inset-bottom);
+}
+
+[data-flip-active="true"],
+[data-flip-active-within="true"] {
+  scroll-margin-top: var(--scroll-inset-top);
+  scroll-margin-bottom: var(--scroll-inset-bottom);
+}
+```
+
+When scrolling a target inside Shadow DOM, walk `getShadowHost()` to its outermost light-DOM host before calling `scrollIntoView({ block: 'nearest', inline: 'nearest' })` so the browser scrolls the enclosing element cleanly, and keep `--scroll-inset-bottom` synced with any pinned toast or bottom bar via `ResizeObserver`.
 
 ## Headless DSP (`flip-it/headless`)
 

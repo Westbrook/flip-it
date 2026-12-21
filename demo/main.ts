@@ -154,7 +154,7 @@ class FlipSliderElement extends HTMLElement {
     this.rangeEl.addEventListener('flip-command', (event) => {
       if (!this.scrubbing) return;
       const { command, sourceGesture } = event.detail;
-      if (command === 'next-region') {
+      if (command === 'dismiss') {
         event.preventDefault();
         this.setScrubbing(false);
         return;
@@ -1411,7 +1411,7 @@ function mountController(
       'flip-left': 'Map to command "prev" (step backward, or scrub <flip-slider> if active).',
       'flip-up': overlay
         ? `Top layer ${overlay} is open -> map to "dismiss" and close it.`
-        : 'No top-layer modal open -> map to "next-region".',
+        : 'No top-layer modal open -> map to "dismiss" (exit local mode or safe no-op).',
       'flip-down': 'Map to "activate" on the currently highlighted target.',
       'double-back-tap': 'Map to "activate" on the currently highlighted target.',
       'back-tap': 'Unbound by default (no command expected; gesture telemetry only).',
@@ -1429,16 +1429,13 @@ function mountController(
         mDur.textContent = `${Math.round(g.durationMs)} ms · (${lastTilt.x.toFixed(2)}, ${lastTilt.y.toFixed(2)})`;
       }
       setOverlayLiveStatus(
-        `${g.type} (peak ${Math.round(g.peakVelocityDegPerSec)}°/s, ${g.angleDeg.toFixed(1)}°) → ${g.type === 'flip-up' && overlay ? 'dismiss' : g.type}`,
+        `${g.type} (peak ${Math.round(g.peakVelocityDegPerSec)}°/s, ${g.angleDeg.toFixed(1)}°) → ${g.type === 'flip-up' ? 'dismiss' : g.type}`,
       );
       pushLog({
         kind: 'gesture',
         type: 'flip-gesture',
         summary: `${g.type} mag=${g.magnitude.toFixed(2)} ${g.angleDeg.toFixed(1)}°`,
-        expectedShort:
-          g.type === 'flip-up' && overlay
-            ? '→ Expect: dismiss'
-            : `→ Expect: ${g.type === 'flip-right' ? 'next' : g.type === 'flip-left' ? 'prev' : g.type === 'flip-up' ? 'next-region' : 'activate'}`,
+        expectedShort: `→ Expect: ${g.type === 'flip-right' ? 'next' : g.type === 'flip-left' ? 'prev' : g.type === 'flip-up' ? 'dismiss' : 'activate'}`,
         expectedDetail: e.defaultPrevented
           ? 'Expected: Gesture was preventDefault()-ed; no command should fire.'
           : (expectedMap[g.type] ?? 'Dispatch bound command.'),

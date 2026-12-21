@@ -35,7 +35,7 @@ const DEFAULT_BINDINGS: Readonly<Record<DiscreteGestureType, DefaultFlipCommand 
   'flip-left': 'prev',
   'flip-down': 'activate',
   'double-back-tap': 'activate',
-  'flip-up': 'next-region',
+  'flip-up': 'dismiss',
   'back-tap': null,
 };
 
@@ -74,7 +74,6 @@ export class FlipItController<TCommand extends string = DefaultFlipCommand>
   readonly #wakeLockEnabled: boolean;
   readonly #wakeLockTimeoutMs: number;
   readonly #bindings: Record<DiscreteGestureType, TCommand | null>;
-  readonly #hasExplicitFlipUp: boolean;
   readonly #signal: AbortSignal | undefined;
 
   #status: ControllerStatus = 'idle';
@@ -186,10 +185,6 @@ export class FlipItController<TCommand extends string = DefaultFlipCommand>
     }
 
     const userBindings = options?.bindings;
-    this.#hasExplicitFlipUp =
-      userBindings !== undefined &&
-      Object.hasOwn(userBindings, 'flip-up') &&
-      userBindings['flip-up'] !== undefined;
 
     this.#bindings = {
       'flip-right': this.#pickBinding('flip-right', userBindings),
@@ -722,10 +717,6 @@ export class FlipItController<TCommand extends string = DefaultFlipCommand>
   }
 
   #resolveCommand(gesture: DiscreteGestureType): TCommand | null {
-    if (gesture === 'flip-up' && !this.#hasExplicitFlipUp) {
-      const resolved = this.#navigator?.hasDismissibleLayer() ? 'dismiss' : 'next-region';
-      return resolved as TCommand;
-    }
     return this.#bindings[gesture] ?? null;
   }
 
@@ -744,6 +735,7 @@ export class FlipItController<TCommand extends string = DefaultFlipCommand>
       return false;
     }
 
+    let dismissed = false;
     switch (command) {
       case 'next':
         this.#navigator?.step(1);
@@ -771,8 +763,10 @@ export class FlipItController<TCommand extends string = DefaultFlipCommand>
         this.recalibrate();
         break;
       case 'dismiss':
-        this.#navigator?.dismissCurrent();
-        this.#triggerHaptic('step');
+        dismissed = this.#navigator?.dismissCurrent() ?? false;
+        if (dismissed) {
+          this.#triggerHaptic('step');
+        }
         break;
       case 'activate':
         if (previous) {
@@ -798,7 +792,7 @@ export class FlipItController<TCommand extends string = DefaultFlipCommand>
     }
 
     let countChanged = false;
-    if (command === 'dismiss' && this.#navigator) {
+    if (command === 'dismiss' && dismissed && this.#navigator) {
       const nextCount = this.#navigator.refresh().length;
       if (nextCount !== this.#targetCount) {
         this.#targetCount = nextCount;

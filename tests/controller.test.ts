@@ -395,15 +395,16 @@ describe('FlipItController', () => {
     source.emitMotion();
     expect(controller.getState().activeTarget?.element.id).toBe('btn-1');
 
-    // flip-up -> next-region (no open dialog)
+    // flip-up -> dismiss (no open dialog: safe no-op, no region jump, no extra haptic)
+    const hapticsBeforeFlipUp = domControl.hapticCalls.length;
     recognizerControl.motionHandler = () => [makeFlipEvent('flip-up')];
     source.emitMotion();
-    expect(controller.getState().activeTarget?.element.id).toBe('btn-3');
-    expect(controller.getState().activeRegionId).toBe('footer-region');
+    expect(controller.getState().activeTarget?.element.id).toBe('btn-1');
+    expect(domControl.hapticCalls.length).toBe(hapticsBeforeFlipUp);
 
     // double-back-tap -> activate
     const clickSpy = vi.fn();
-    root.querySelector<HTMLButtonElement>('#btn-3')?.addEventListener('click', clickSpy);
+    root.querySelector<HTMLButtonElement>('#btn-1')?.addEventListener('click', clickSpy);
     recognizerControl.motionHandler = () => [makeBackTapEvent('double-back-tap')];
     source.emitMotion();
     expect(clickSpy).toHaveBeenCalledTimes(1);
@@ -633,7 +634,7 @@ describe('FlipItController', () => {
     controller.destroy();
   });
 
-  it('dynamically resolves flip-up to dismiss when <dialog open> is present vs next-region when closed', async () => {
+  it('maps flip-up to dismiss by default (safe no-op when closed, closes <dialog open>) and honors custom binding overrides', async () => {
     const root = document.createElement('div');
     root.innerHTML = `
       <header id="hdr"><button id="b1">B1</button></header>
@@ -654,19 +655,19 @@ describe('FlipItController', () => {
     const commands: DefaultFlipCommand[] = [];
     controller.addEventListener('flip-command', (e) => commands.push(e.detail.command));
 
-    // Closed dialog -> next-region
+    // Closed dialog -> dismiss (preserves focus on b1 without jumping regions)
     recognizerControl.motionHandler = () => [makeFlipEvent('flip-up')];
     source.emitMotion();
-    expect(commands).toEqual(['next-region']);
-    expect(controller.getState().activeTarget?.element.id).toBe('b2');
+    expect(commands).toEqual(['dismiss']);
+    expect(controller.getState().activeTarget?.element.id).toBe('b1');
 
-    // Open dialog -> dismiss
+    // Open dialog -> dismiss closes it
     dialog.setAttribute('open', '');
     source.emitMotion();
-    expect(commands).toEqual(['next-region', 'dismiss']);
+    expect(commands).toEqual(['dismiss', 'dismiss']);
     expect(dialog.hasAttribute('open')).toBe(false);
 
-    // Explicit user binding on flip-up overrides dynamic dismiss behavior
+    // Explicit user binding on flip-up overrides default dismiss behavior
     dialog.setAttribute('open', '');
     const customController = createFlipIt({
       source,

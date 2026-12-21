@@ -2,7 +2,6 @@ import '@en-reve/elements/define/accordion.js';
 import '@en-reve/elements/define/accordion-item.js';
 import '@en-reve/elements/define/badge.js';
 import '@en-reve/elements/define/button.js';
-import '@en-reve/elements/define/button-group.js';
 import '@en-reve/elements/define/dialog.js';
 import '@en-reve/elements/define/drawer.js';
 import '@en-reve/elements/define/popover.js';
@@ -325,7 +324,10 @@ const SWITCH_KEYS: Array<keyof TuningState> = [
 const statusLine = document.getElementById('status-line');
 const siteHeader = document.querySelector<HTMLElement>('.site-header');
 const themeToggleBtn = document.getElementById('theme-toggle-btn') as EnToggleButtonEl | null;
-const capBadges = document.getElementById('capability-badges');
+const badgeSecure = document.getElementById('badge-secure') as EnBadgeEl | null;
+const badgeMotion = document.getElementById('badge-motion') as EnBadgeEl | null;
+const badgePerm = document.getElementById('badge-perm') as EnBadgeEl | null;
+const capabilityNotice = document.getElementById('capability-notice');
 const enableBtn = document.getElementById('enable-btn');
 const recalibrateBtn = document.getElementById('recalibrate-btn');
 const stopBtn = document.getElementById('stop-btn');
@@ -438,12 +440,14 @@ function animateOverlayOut(overlay: EnOverlayEl | null, kind: OverlayKind): void
   if (!overlay) return;
   if (overlay.dataset.closing === 'true') return;
   const surface = getOverlaySurface(overlay);
+  const isSurfaceOpen = surface instanceof HTMLDialogElement ? surface.open : overlay.open;
   if (
     !surface ||
     typeof surface.animate !== 'function' ||
     prefersReducedMotion() ||
-    !overlay.open
+    !isSurfaceOpen
   ) {
+    delete overlay.dataset.closing;
     overlay.open = false;
     queueMicrotask(() => {
       controller?.refreshTargets();
@@ -452,21 +456,27 @@ function animateOverlayOut(overlay: EnOverlayEl | null, kind: OverlayKind): void
     return;
   }
   overlay.dataset.closing = 'true';
+  const computed = getComputedStyle(surface);
+  const startTransform =
+    computed.transform && computed.transform !== 'none'
+      ? computed.transform
+      : 'translate3d(0, 0, 0)';
+  const startOpacity = Number.isFinite(Number(computed.opacity)) ? Number(computed.opacity) : 1;
   overlayAnims.get(overlay)?.cancel();
   const keyframes =
     kind === 'drawer'
-      ? [{ transform: 'translate3d(0, 0, 0)' }, { transform: getDrawerOffscreenTransform(overlay) }]
+      ? [{ transform: startTransform }, { transform: getDrawerOffscreenTransform(overlay) }]
       : kind === 'dialog'
         ? [
-            { transform: 'translate3d(0, 0, 0) scale(1)', opacity: 1 },
+            { transform: startTransform, opacity: startOpacity },
             { transform: 'translate3d(0, 12px, 0) scale(0.96)', opacity: 0 },
           ]
         : [
-            { transform: 'translate3d(0, 0, 0) scale(1)', opacity: 1 },
+            { transform: startTransform, opacity: startOpacity },
             { transform: 'translate3d(0, -6px, 0) scale(0.96)', opacity: 0 },
           ];
   const anim = surface.animate(keyframes, {
-    duration: kind === 'drawer' ? 240 : kind === 'dialog' ? 200 : 140,
+    duration: kind === 'drawer' ? 280 : kind === 'dialog' ? 200 : 140,
     easing: EASE_OUT,
     fill: 'forwards',
   });
@@ -668,25 +678,47 @@ themeToggleBtn?.addEventListener('en-change', (event) => {
 syncThemeButtonLabel();
 
 const caps = detectCapabilities();
-if (capBadges) {
-  const entries: Array<[string, boolean]> = [
-    ['https', caps.isSecureContext],
-    ['devicemotion', caps.hasDeviceMotion],
-    ['deviceorientation', caps.hasDeviceOrientation],
-    ['generic-sensors', caps.hasGenericSensors],
-    ['requestPermission', caps.requiresPermissionPrompt],
-    ['vibrate', caps.hasVibration],
-  ];
-  capBadges.innerHTML = entries
-    .map(([label, ok]) => {
-      const variant: EnBadgeVariant = ok
-        ? 'success'
-        : label === 'requestPermission'
-          ? 'warning'
-          : 'neutral';
-      return `<en-badge variant="${variant}" size="small">${label}: ${ok ? 'yes' : 'no'}</en-badge>`;
-    })
-    .join('');
+const hasNativeMotion = caps.hasDeviceMotion || caps.hasGenericSensors;
+const isDesktopPointer =
+  window.matchMedia?.('(pointer: fine)').matches === true &&
+  window.matchMedia?.('(pointer: coarse)').matches !== true;
+
+setBadge(
+  badgeSecure,
+  `https: ${caps.isSecureContext ? 'yes' : 'no'}`,
+  caps.isSecureContext ? 'success' : 'danger',
+);
+setBadge(
+  badgeMotion,
+  `motion: ${hasNativeMotion ? 'yes' : 'no'}`,
+  hasNativeMotion ? 'success' : 'warning',
+);
+setBadge(
+  badgePerm,
+  `ios-perm: ${caps.requiresPermissionPrompt ? 'required' : 'no'}`,
+  caps.requiresPermissionPrompt ? 'warning' : 'neutral',
+);
+
+if (capabilityNotice) {
+  if (!caps.isSecureContext) {
+    capabilityNotice.hidden = false;
+    capabilityNotice.dataset.tone = 'danger';
+    capabilityNotice.textContent =
+      'Motion sensors require HTTPS. Serve over HTTPS on a phone for native motion, or use the Virtual Simulator below.';
+  } else if (!hasNativeMotion) {
+    capabilityNotice.hidden = false;
+    capabilityNotice.dataset.tone = 'warning';
+    capabilityNotice.textContent =
+      'This browser does not expose DeviceMotion or Generic Sensor APIs. Use the Virtual Simulator below to test gestures and overlays.';
+  } else if (isDesktopPointer) {
+    capabilityNotice.hidden = false;
+    capabilityNotice.dataset.tone = 'warning';
+    capabilityNotice.textContent =
+      'Desktop browser detected — native flip gestures require a mobile device with an IMU. Use the Virtual Simulator below.';
+  } else {
+    capabilityNotice.hidden = true;
+    capabilityNotice.textContent = '';
+  }
 }
 
 let tuning: TuningState = { ...DEFAULT_TUNING };
@@ -1719,7 +1751,10 @@ function wireOverlayDismiss(overlay: EnOverlayEl | null, label: string, kind: Ov
       animateOverlayOut(overlay, kind);
       outcome = 'closing';
     }
-    const closing = overlay.dataset.closing === 'true' || outcome === 'closing';
+    const closing =
+      overlay.dataset.closing === 'pending' ||
+      overlay.dataset.closing === 'true' ||
+      outcome === 'closing';
     if (!closing) {
       queueMicrotask(() => {
         controller?.refreshTargets();
@@ -1743,19 +1778,26 @@ function wireOverlayDismiss(overlay: EnOverlayEl | null, label: string, kind: Ov
   overlay.addEventListener('en-change', (event) => {
     if (event.defaultPrevented) return;
     const detail = (event as CustomEvent<EnChangeDetail<boolean>>).detail;
-    const isOpen = typeof detail?.proposed === 'boolean' ? detail.proposed : overlay.open;
-    if (!isOpen && overlay.open && !overlay.dataset.closing && !prefersReducedMotion()) {
+    const isClosing = detail?.previous === true && detail?.proposed === false;
+    const isOpening = detail?.previous === false && detail?.proposed === true;
+    if (isClosing && !overlay.dataset.closing && !prefersReducedMotion()) {
       event.preventDefault();
-      animateOverlayOut(overlay, kind);
+      overlay.dataset.closing = 'pending';
+      queueMicrotask(() => {
+        if (overlay.dataset.closing === 'pending') {
+          delete overlay.dataset.closing;
+          animateOverlayOut(overlay, kind);
+        }
+      });
       return;
     }
-    if (isOpen) {
+    if (isOpening) {
       delete overlay.dataset.closing;
       animateOverlayIn(overlay, kind);
     }
     queueMicrotask(() => {
       controller?.refreshTargets();
-      if (isOpen && overlay.open) {
+      if (isOpening && overlay.open) {
         raisePinnedDock();
         controller?.dispatch('next');
       }

@@ -188,44 +188,70 @@
         padding-block: 14px;
       }
 
+      .band-inner--full {
+        max-width: none;
+        width: 100%;
+        padding: clamp(24px, 3.5vw, 40px) clamp(16px, 3vw, 32px);
+      }
+
+      .capability-notice {
+        margin-top: 10px;
+        padding: 10px 14px;
+        border-left: 3px solid var(--en-color-warning-text);
+        background: var(--en-color-canvas);
+        color: var(--en-color-text);
+        font-size: 0.82rem;
+        line-height: 1.45;
+      }
+
+      .capability-notice[data-tone='danger'] {
+        border-left-color: var(--en-color-danger-text);
+      }
+
+      .capability-notice[hidden] {
+        display: none;
+      }
+
       /* Header */
       .site-header {
         position: sticky;
         top: 0;
         z-index: 20;
         width: 100%;
+        padding-top: env(safe-area-inset-top, 0px);
         background: color-mix(in srgb, var(--en-color-canvas) 92%, transparent);
         backdrop-filter: blur(10px);
         border-bottom: 1px solid var(--en-color-line);
       }
 
       .header-inner {
-        max-width: 1180px;
-        margin: 0 auto;
-        padding: max(env(safe-area-inset-top, 12px), 12px) clamp(20px, 4vw, 48px) 12px;
+        width: 100%;
+        height: 52px;
+        padding: 0 clamp(14px, 3vw, 28px) 0 0;
         display: flex;
-        align-items: center;
+        align-items: stretch;
         justify-content: space-between;
-        flex-wrap: wrap;
+        flex-wrap: nowrap;
         gap: 12px;
       }
 
       .brand-lockup {
         display: flex;
         align-items: center;
-        gap: 12px;
+        gap: 14px;
         min-width: 0;
+        flex: 1 1 auto;
       }
 
       .brand-mark {
-        width: 30px;
-        height: 30px;
+        width: 52px;
+        align-self: stretch;
         flex-shrink: 0;
         display: grid;
         place-items: center;
         font-family: var(--en-font-heading-medium-family);
         font-weight: 700;
-        font-size: 0.95rem;
+        font-size: 1.15rem;
         color: var(--en-color-on-action);
         background: var(--en-color-action);
       }
@@ -234,7 +260,7 @@
         min-width: 0;
         display: flex;
         align-items: baseline;
-        flex-wrap: wrap;
+        flex-wrap: nowrap;
         gap: 10px;
       }
 
@@ -244,19 +270,32 @@
         font-size: 1.05rem;
         font-weight: 700;
         letter-spacing: -0.025em;
+        white-space: nowrap;
+        flex-shrink: 0;
       }
 
       .status-line {
         margin: 0;
         font-size: 0.78rem;
         color: var(--en-color-text-muted);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        min-width: 0;
       }
 
       .header-actions {
         display: flex;
         align-items: center;
-        flex-wrap: wrap;
+        flex-wrap: nowrap;
+        flex-shrink: 0;
         gap: 8px;
+      }
+
+      @media (max-width: 520px) {
+        .status-line {
+          display: none;
+        }
       }
 
       /* Hero band */
@@ -765,6 +804,7 @@
       }
 
       .log-item::part(control) {
+        inline-size: 100%;
         padding: 9px 6px;
         gap: 10px;
         text-align: left;
@@ -940,14 +980,9 @@
             <en-toggle-button id="theme-toggle-btn" variant="ghost" size="small" aria-label="Toggle dark mode">
               Dark
             </en-toggle-button>
-            <en-button-group label="Header actions">
-              <en-button id="corner-back" variant="secondary" size="small" aria-label="Top Back">
-                Back
-              </en-button>
-              <en-button id="corner-menu" variant="secondary" size="small" aria-label="Top Menu">
-                Menu
-              </en-button>
-            </en-button-group>
+            <en-button id="corner-menu" variant="secondary" size="small" aria-label="Top Menu">
+              Menu
+            </en-button>
           </div>
         </div>
       </header>
@@ -1007,6 +1042,7 @@
             <en-badge id="badge-target" variant="neutral" size="small">target: none</en-badge>
             <en-badge id="badge-build" variant="neutral" size="small">build: dev</en-badge>
           </div>
+          <p id="capability-notice" class="capability-notice" role="status" hidden></p>
         </div>
       </section>
 
@@ -1237,7 +1273,7 @@
       </section>
 
       <footer class="band" data-flip-ignore>
-        <div class="band-inner">
+        <div class="band-inner band-inner--full">
           <div class="section-head">
             <h2 class="section-title">Event Log</h2>
             <div class="log-toolbar">

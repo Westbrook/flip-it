@@ -178,7 +178,8 @@
         body,
         .crosshair-dot,
         .gesture-cell,
-        .target-tile {
+        .target-tile,
+        .motion-fab {
           transition: none;
         }
         .log-item[data-fresh='true'] {
@@ -1087,6 +1088,47 @@
         max-height: 210px;
       }
 
+      /* Floating bottom-right motion toggle */
+      .motion-fab {
+        position: fixed;
+        right: max(16px, env(safe-area-inset-right, 16px));
+        bottom: max(16px, env(safe-area-inset-bottom, 16px));
+        z-index: 910;
+        display: inline-flex;
+        align-items: center;
+        transform: translate3d(0, calc(-1 * var(--dock-offset, 0px)), 0);
+        box-shadow: var(--en-shadow-dialog);
+        --en-button-radius: 2px;
+        transition: transform 220ms var(--ease-out);
+      }
+
+      .motion-fab::part(control) {
+        gap: 8px;
+        padding-inline: 16px;
+        min-height: 44px;
+        font-weight: 600;
+        letter-spacing: 0.01em;
+      }
+
+      .motion-fab[data-running='true'] {
+        --en-color-surface: var(--en-color-canvas);
+        --en-color-text: var(--en-color-danger-text);
+        --en-color-boundary: var(--en-color-danger-text);
+      }
+
+      .motion-fab-dot {
+        width: 8px;
+        height: 8px;
+        flex-shrink: 0;
+        background: currentColor;
+        opacity: 0.7;
+      }
+
+      .motion-fab[data-running='true'] .motion-fab-dot {
+        background: var(--en-color-danger-text);
+        opacity: 1;
+      }
+
       .overlay-live {
         margin: 12px 0 0;
         height: 2.9em;
@@ -1157,13 +1199,11 @@
               Subtle wrist flips move focus and activate controls. A deep flip opens edge drawers.
             </p>
             <en-toolbar class="hero-actions" label="Motion controls">
-              <en-button id="enable-btn" variant="primary" size="medium">Enable Motion</en-button>
               <en-button id="source-toggle-btn" variant="secondary" size="medium">
                 Use Virtual Sim
               </en-button>
               <en-button id="recalibrate-btn" variant="secondary" size="medium">Recalibrate</en-button>
               <en-button id="calibrate-btn" variant="secondary" size="medium">Calibrate</en-button>
-              <en-button id="stop-btn" variant="ghost" size="medium">Stop</en-button>
             </en-toolbar>
           </div>
 
@@ -1477,6 +1517,18 @@
       </div>
       <div id="pinned-content"></div>
     </div>
+
+    <en-toggle-button
+      id="motion-fab"
+      class="motion-fab"
+      variant="primary"
+      size="medium"
+      data-flip-ignore
+      aria-label="Enable motion"
+    >
+      <span class="motion-fab-dot" aria-hidden="true"></span>
+      <span id="motion-fab-label">Enable Motion</span>
+    </en-toggle-button>
 
     <en-dialog id="demo-dialog" label="Modal" description="Focus stays inside. Flip ↑ to dismiss." dismissible backdrop-dismiss>
       <p id="dialog-live-status" class="overlay-live">Waiting for gesture…</p>

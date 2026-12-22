@@ -41,7 +41,7 @@ type EnProgressBarEl = HTMLElement & { value: number; max: number };
 type EnSelectEl = HTMLElement & { value: string };
 type EnSliderEl = HTMLElement & { value: number };
 type EnSwitchEl = HTMLElement & { checked: boolean };
-type EnToggleButtonEl = HTMLElement & { pressed: boolean | 'mixed' };
+type EnToggleButtonEl = HTMLElement & { pressed: boolean | 'mixed'; variant?: string };
 type EnAccordionItemEl = HTMLElement & { open: boolean; headingLevel: number };
 type EnOverlayEl = HTMLElement & {
   open: boolean;
@@ -347,10 +347,10 @@ const badgeMotion = document.getElementById('badge-motion') as EnBadgeEl | null;
 const badgePerm = document.getElementById('badge-perm') as EnBadgeEl | null;
 const badgeWakeLock = document.getElementById('badge-wakelock') as EnBadgeEl | null;
 const capabilityNotice = document.getElementById('capability-notice');
-const enableBtn = document.getElementById('enable-btn');
+const motionFab = document.getElementById('motion-fab') as EnToggleButtonEl | null;
+const motionFabLabel = document.getElementById('motion-fab-label');
 const recalibrateBtn = document.getElementById('recalibrate-btn');
 const calibrateBtn = document.getElementById('calibrate-btn');
-const stopBtn = document.getElementById('stop-btn');
 const sourceToggleBtn = document.getElementById('source-toggle-btn');
 const modeSelect = document.getElementById('mode-select') as EnSelectEl | null;
 const clutchSelect = document.getElementById('clutch-select') as EnSelectEl | null;
@@ -554,10 +554,11 @@ let activeClutchSample: ClutchSample | null = null;
 
 function getScrollInsets(): { top: number; bottom: number } {
   let top = Math.ceil(Math.max(0, siteHeader?.getBoundingClientRect().bottom ?? 0)) + 16;
-  let bottom = 24;
+  let bottom = 84;
   if (pinnedDock && !pinnedDock.hidden) {
     const dockRect = pinnedDock.getBoundingClientRect();
-    bottom = Math.ceil(Math.max(dockRect.height, window.innerHeight - dockRect.top)) + 24;
+    const dockBottom = Math.ceil(Math.max(dockRect.height, window.innerHeight - dockRect.top));
+    bottom = Math.max(bottom, dockBottom + 72);
   }
   if (activeClutchSample?.active && window.innerHeight > 0) {
     const vh = window.innerHeight;
@@ -576,6 +577,15 @@ function getScrollInsets(): { top: number; bottom: number } {
     }
   }
   return { top, bottom };
+}
+
+function updateDockOffset(): void {
+  let offset = 0;
+  if (pinnedDock && !pinnedDock.hidden) {
+    const dockRect = pinnedDock.getBoundingClientRect();
+    offset = Math.ceil(Math.max(dockRect.height, window.innerHeight - dockRect.top));
+  }
+  document.documentElement.style.setProperty('--dock-offset', `${offset}px`);
 }
 
 function syncClutchVisualState(sample: ClutchSample | null): void {
@@ -633,6 +643,7 @@ function ensureTargetVisible(
 }
 
 function updateScrollInsets(): void {
+  updateDockOffset();
   const { top, bottom } = getScrollInsets();
   document.documentElement.style.setProperty('--scroll-inset-top', `${top}px`);
   document.documentElement.style.setProperty('--scroll-inset-bottom', `${bottom}px`);
@@ -1122,7 +1133,29 @@ function renderState(): void {
   } else {
     setBadge(badgeWakeLock, 'wake-lock: off', 'neutral');
   }
+  syncMotionFab();
   renderNoiseFloor();
+}
+
+function isControllerRunning(): boolean {
+  const status = controller?.getState().status;
+  return status === 'active' || status === 'degraded' || status === 'starting';
+}
+
+function syncMotionFab(): void {
+  if (!motionFab) return;
+  const running = isControllerRunning();
+  motionFab.pressed = running;
+  motionFab.variant = running ? 'secondary' : 'primary';
+  motionFab.setAttribute('aria-label', running ? 'Stop motion' : 'Enable motion');
+  if (running) {
+    motionFab.dataset.running = 'true';
+  } else {
+    delete motionFab.dataset.running;
+  }
+  if (motionFabLabel) {
+    motionFabLabel.textContent = running ? 'Stop Motion' : 'Enable Motion';
+  }
 }
 
 function renderNoiseFloor(): void {
@@ -1751,7 +1784,17 @@ async function ensureVirtualStarted(): Promise<void> {
   }
 }
 
-enableBtn?.addEventListener('click', async () => {
+motionFab?.addEventListener('en-change', async (event) => {
+  if (event.defaultPrevented) return;
+  event.preventDefault();
+  if (isControllerRunning()) {
+    stopWalkNoise();
+    controller?.stop();
+    if (statusLine) statusLine.textContent = 'Stopped';
+    renderState();
+    return;
+  }
+
   stopWalkNoise();
   mountController(
     (modeSelect?.value as NavigationMode) || 'cycle',
@@ -1773,6 +1816,7 @@ enableBtn?.addEventListener('click', async () => {
     if (statusLine) {
       statusLine.textContent = `Permission (${perm.error.code}): ${perm.error.message}`;
     }
+    syncMotionFab();
     return;
   }
   const started = await controller.start();
@@ -1797,13 +1841,6 @@ enableBtn?.addEventListener('click', async () => {
 
 recalibrateBtn?.addEventListener('click', () => {
   controller?.recalibrate();
-});
-
-stopBtn?.addEventListener('click', () => {
-  stopWalkNoise();
-  controller?.stop();
-  if (statusLine) statusLine.textContent = 'Stopped';
-  renderState();
 });
 
 sourceToggleBtn?.addEventListener('click', async () => {
